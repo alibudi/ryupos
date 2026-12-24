@@ -2,9 +2,16 @@
 
 namespace App\Providers;
 
+use App\Core\Tenancy\TenantContext;
+use App\Models\Core\Organization\Models\Branch;
+use App\Models\Core\Tenancy\Models\Tenant;
+use App\Models\User;
+use App\Policies\Core\Organization\BranchPolicy;
+use App\Policies\Core\Tenancy\TenantPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -15,7 +22,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(TenantContext::class, fn (): TenantContext => new TenantContext);
     }
 
     /**
@@ -24,6 +31,16 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        Gate::policy(Tenant::class, TenantPolicy::class);
+        Gate::policy(Branch::class, BranchPolicy::class);
+        Gate::define('tenant.permission', function (User $user, string $permissionCode): bool {
+            $context = app(TenantContext::class);
+
+            return $context->tenantId() !== null
+                && $context->belongsToUser($user)
+                && $context->allowsPermission($permissionCode);
+        });
     }
 
     /**

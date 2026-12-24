@@ -1,6 +1,6 @@
 # Database Design — Conceptual Schema
 
-PostgreSQL target; audit actual migrations first. Not executable SQL and not a reason to create all tables before required phase. Adopt existing user/auth schema and naming if compatible. IDs may use starter convention (bigint/UUID/ULID); do not introduce redundant ID strategy without reason.
+MariaDB 10.11.13 is the owner-approved local development/test engine and is accessed through Laravel’s `mysql` driver. The schema described here remains conceptual; inspect actual migrations before proposing schema changes. Not executable SQL and not a reason to create all tables before required phase. Adopt existing user/auth schema and naming if compatible. IDs may use starter convention (bigint/UUID/ULID); do not introduce redundant ID strategy without reason.
 
 ## Standards
 - tenant_id NOT NULL for tenant private data; tenant-aware unique keys and composite foreign keys where referencing tenant-owned data (parent unique tenant_id + id). Scope queries and validate data even with DB constraints.
@@ -67,5 +67,10 @@ Inventory balances match summed ledger; lock initialized row in transaction. Ens
 | customers | optional simple tenant-scoped customer master (Should) |
 
 ## Atomicity and locking
-A single PostgreSQL transaction for sale/payments/inventory balance and movements/audit. Validate shift and entitlement on server; lock needed records and consistent lock ordering; request token uniqueness with same payload returns prior result, different payload rejects. Refund locks original sale/refundable quantities and appropriate stock balance. Manual stock doc and transfer transitions are idempotent. Prevent count/limit races by locking tenant/subscription or purpose-specific usage record at create/activation.
-Do not use SQLite to claim PostgreSQL locking/constraint behavior verified. Add indexes and migrate incrementally; test migration and safe rollback on disposable database, not production.
+A single MariaDB/InnoDB transaction for sale/payments/inventory balance and movements/audit. Validate shift and entitlement on server; lock needed records and consistent lock ordering; request token uniqueness with same payload returns prior result, different payload rejects. Refund locks original sale/refundable quantities and appropriate stock balance. Manual stock doc and transfer transitions are idempotent. Prevent count/limit races by locking tenant/subscription or purpose-specific usage record at create/activation.
+Do not use SQLite to claim MariaDB foreign-key, locking, or constraint behavior verified. Add indexes and migrate incrementally; test migration and safe rollback on disposable database, not production.
+
+
+## Phase 2.1/2.2 actual schema note
+
+The current core schema is defined by the six migrations under `database/migrations/2026_12_24_13150*.php`: `tenants`, `branches`, `tenant_memberships`, `permissions`, `tenant_roles`, `tenant_role_permissions`, `tenant_role_assignments`, and `branch_role_assignments`. Phase 2.2 added no migration. Integration verification ran against MariaDB 10.11.13 only.

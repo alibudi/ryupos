@@ -1,6 +1,6 @@
 # Project Baseline
 
-**Status: Phase 0 audit recorded; implementation remains unverified.** Audited 2026-12-24 in `/var/www/html/ryupos`. The user-authorized scope covered repository inspection and progress documentation only. No business source, dependencies, schema or database were changed.
+**Status: Phase 0 audit plus Phase 2.1/2.2 implementation updates.** Phase 0 remains historical. Phase 2.1 added and applied six additive core schema migrations to `ryupos`; 7 targeted Pest tests (34 assertions) passed against isolated `ryupos_test`. Phase 2.2 adds request-scoped tenant/branch context and first-party authorization. Full Pest suite passed 60 tests / 255 assertions; Pint passed. MariaDB 10.11.13 is the approved local engine and is used via Laravel’s `mysql` driver.
 
 ## Detected stack
 
@@ -13,7 +13,7 @@
 | Wayfinder | Plugin configured in Vite with `formVariants: true`; generated `resources/js/actions`, `resources/js/routes`, and `resources/js/wayfinder` folders exist | `vite.config.ts`, file listing | VERIFIED |
 | Boost | `laravel/boost` 2.11.2; `boost.json` enables MCP, guidelines and cloud and lists Boost skills; `.mcp.json` configures `laravel-boost` via `php artisan boost:mcp`. No Laravel Boost MCP tools were exposed to this session, and the session skill catalog did not include the listed Laravel-specific Boost skills, so neither server-side tool nor skill activation availability was verified | manifests, available tool/skill catalog | PARTIAL |
 | Project-specific rules | Root `AGENTS.md` exists; `.ai/rules` does not exist | filesystem inspection | VERIFIED |
-| Database config | Phase 0 returned `mysql`; Phase 1.2 recheck returned `pgsql`. `config/database.php` has SQLite, MySQL/MariaDB, PostgreSQL and SQL Server connections. `.env.example` and `phpunit.xml` use SQLite. Current PHP lacks `pdo_pgsql`; PostgreSQL 16 cluster is down and no response is available. No connection/query/schema inspection was done. `.env` contents were not read; reason for config difference is unknown. | config command, `php -m`, `pg_lsclusters`, `pg_isready`, files | VERIFIED observations; PostgreSQL NOT READY |
+| Database config | Laravel default is `mysql`; `pdo_mysql` is loaded. `ryupos` has starter and core schema tables. PHPUnit targets the separate `ryupos_test` database. Connected server reports MariaDB 10.11.13, not MySQL 8. | `config:show`, `migrate:status`, read-only metadata query, targeted Pest suite | Verified locally; MySQL 8 compatibility unverified |
 | Cache/queue | Active config commands returned database for cache and queue; test config uses array cache and synchronous queue | config commands, `phpunit.xml` | VERIFIED |
 | Git | `git status` and `git rev-parse` fail: `fatal: not a git repository`; visible `.git` directory is empty. Branch, commit and pre-existing tracked modifications cannot be determined | Git commands, `.git` listing | BLOCKED |
 
@@ -26,7 +26,7 @@ Do not infer production database, database contents, deployed services or actual
 - Web routes expose public Welcome, authenticated + verified Dashboard, and account settings. No tenant, platform, subscription, inventory or POS routes or tenant middleware were found.
 - No policies, gates, roles, tenant context or business authorization implementation were found. Existing auth is reusable but does not satisfy ERP authorization by itself.
 - Vue pages include Welcome, Dashboard, auth, profile/security/appearance. Existing app/auth/settings layouts and a sizable `resources/js/components/ui` library (Reka UI based), navigation, forms, feedback and account security components are reusable. No ERP workspace, outlet/warehouse or POS views were found.
-- Backend conventions are starter `app/Actions`, `app/Concerns`, `app/Http/{Controllers,Middleware,Requests}`, `app/Models`, and `app/Providers`; resources use `resources/js/{pages,layouts,components,composables,types}`.
+- Backend conventions are starter `app/Actions`, `app/Concerns`, `app/Http/{Controllers,Middleware,Requests}`, `app/Models`, and `app/Providers`; Phase 2.2 additionally uses approved `app/Core/Tenancy`, `app/Policies/Core`, and existing `app/Concerns` for tenancy infrastructure. resources use `resources/js/{pages,layouts,components,composables,types}`.
 - Migrations currently cover users, cache, jobs, passkeys and user two-factor columns. Only `User` business model exists. No ERP schema is present.
 - Pest is configured with Unit and Feature suites. `phpunit.xml` uses isolated in-memory SQLite; PostgreSQL behavior/concurrency is not covered by configuration evidence.
 - Composer scripts: `lint`, `lint:check`, `types:check`, `ci:check`, and `test`. NPM scripts: `build`, `build:ssr`, `dev`, `check`, `check:fix`, `types:check`. These were inspected, not executed as verification; this is an audit task.
@@ -35,7 +35,7 @@ Do not infer production database, database contents, deployed services or actual
 
 The installed stack is compatible with the documented Vue/Inertia/Tailwind modular-monolith direction. Fortify auth, verified-email flow, 2FA, passkeys, starter pages/layouts/components, Wayfinder and Pest can be retained. ERP requirements for tenant onboarding/membership, platform separation, RBAC/location authorization, subscription/entitlements, inventory ledger and POS atomic checkout are not implemented in the inspected app. No evidence justifies claiming any ERP PRD requirement complete.
 
-Owner-approved direction: shared relational database/schema with explicit `tenant_id`, global users shared across tenants through membership records, one tenant/company aggregate with multiple branches, verified context from authenticated membership, and query/binding/policy checks plus tenant-aware constraints. Detailed schema, route convention and permission matrix are proposals in `docs/architecture/SAAS_FOUNDATION_DESIGN.md`. Phase 0 recorded MySQL; current Artisan configuration reports `pgsql`, but the missing PHP PostgreSQL driver and down PostgreSQL 16 cluster prevent local readiness. PostgreSQL 18 is the approved target and needs an isolated environment before DB-specific work. Redis is not configured as the active cache/queue and no Redis PHP package was detected in direct Composer dependencies; production adoption requires justification and approval.
+Owner-approved direction: shared relational database/schema with explicit `tenant_id`, global users shared across tenants through membership records, one tenant/company aggregate with multiple branches, verified context from authenticated membership, and query/binding/policy checks plus tenant-aware constraints. Detailed schema, route convention and permission matrix are proposals in `docs/architecture/SAAS_FOUNDATION_DESIGN.md`. The owner superseded PostgreSQL with MySQL 8.x as the development target and authorized skipping Git safety checks for this implementation phase. Current Artisan configuration still reports `pgsql`; local MariaDB 10.11.13 is installed but not reachable, and MySQL 8 is not installed. `pdo_mysql` is loaded. Do not treat MariaDB as MySQL 8. No DB connection or migration was attempted. Redis is not configured as the active cache/queue and no Redis PHP package was detected in direct Composer dependencies; production adoption requires justification and approval.
 
 Recommended module organization, subject to approval before creating base directories:
 
@@ -82,3 +82,12 @@ Files inspected include root `AGENTS.md`, `START-HERE.md`, `composer.json`/lock,
 
 
 2026-12-24 — Phase 1.2 environment recheck: Linux Mint 22.2 / Ubuntu 24.04 base, PHP CLI 8.3.37. Artisan now reports `pgsql`, but PHP loads only PDO MySQL, PostgreSQL 16.10 cluster `16/main` is down, `pg_isready` reports no response, and no `postgresql-18` apt candidate is present in current sources. PostgreSQL 18 is the owner-approved target; it is not provisioned. `.env` contents were not read. No system package, service, DB, app configuration, migration, test or Git metadata was changed. See `docs/architecture/ENVIRONMENT_READINESS.md`. Path-based tenant routes and distinct per-branch role ability are owner-approved; exact role cardinality/permissions remain pending.
+
+
+2026-12-24 — Phase 2.1 owner decision: MySQL 8.x replaces the earlier PostgreSQL 18 target for current development; Git/GitHub baseline checks are explicitly deferred. Recheck found only MariaDB 10.11.13 server packages installed, no working local socket, and no installed MySQL 8 server. Artisan still resolves `pgsql`; `migrate:status` failed with `could not find driver`. PHPUnit remains SQLite `:memory:`. No database config, service, package, schema or source was changed. Phase 2.1 is blocked pending an approved available MySQL 8 server and isolated test database.
+
+
+2026-12-24 — Phase 2.1 implementation update: the MySQL connection was configured as default, a separate `ryupos_test` database was created and selected in PHPUnit, and six additive core schema migrations were applied to `ryupos`. Final targeted Pest run passed (7 tests, 34 assertions); Pint passed. Local engine is MariaDB 10.11.13.
+
+
+2026-12-24 — Phase 2.2 implementation update: tenant/branch route context, active membership and branch-role validation, tenant-aware model scope/write protection, policies and permission gate were implemented. Full Pest suite passed (60 tests, 255 assertions); Pint passed. No migrations, package changes or database configuration changes were made.

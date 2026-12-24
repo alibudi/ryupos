@@ -1,17 +1,17 @@
 # SaaS Foundation Technical Design Proposal
 
-**Phase:** 1 — SaaS Foundation (technical design only)  
-**Status:** Architecture direction approved; detailed design and implementation plan await owner review  
+**Phase:** 1 — SaaS Foundation design, with Phase 2.1/2.2 implementation updates  
+**Status:** Phase 2.1 schema and Phase 2.2 context/authorization foundation implemented; remaining proposal sections describe future work  
 **Date:** 2026-12-24
 
-This document defines the foundation design and a proposed implementation plan for tenant, company, membership, branch, authorization and audit foundations. It does not claim these components exist. It is not an executable schema or migration plan. No application source, authentication, dependency, database configuration or database was changed for this design.
+This document began as a technical design proposal. Its Phase 2.1/2.2 implementation record below supersedes historical statements about implemented status. Remaining sections are architectural proposals, not claims of completed onboarding, role administration, audit, subscription or ERP features. It is not an executable schema or migration plan. **Owner decision updates:** MariaDB 10.11.13 is the approved local development/test engine through Laravel’s `mysql` driver; Git checks and metadata changes remain deferred. Phase 2.1 schema and Phase 2.2 tenant context are implemented. Earlier PostgreSQL/MySQL 8 environment notes below are historical and superseded where they conflict with this update.
 
 ## 1. Evidence, direction and boundaries
 
 ### Verified repository facts
 
 - The audited starter is Laravel 13 with Laravel Fortify, Vue 3, Inertia, TypeScript and Tailwind CSS 4. Fortify provides the existing user authentication and email verification foundation; retain it.
-- `User` is currently the only business model. There are no tenant, company, branch, membership, policy, role or business authorization implementations and no ERP routes or migrations.
+- At the Phase 0 audit, `User` was the only business model and no tenant authorization existed. Phase 2.1/2.2 implementation updates are recorded below.
 - Laravel uses the streamlined bootstrap structure: middleware registration belongs in `bootstrap/app.php`; providers are listed in `bootstrap/providers.php`. Existing HTTP code is under `app/Http`; the existing `User` remains under `app/Models`.
 - Existing migrations use Laravel Schema Builder conventions and `$table->id()`; the passkey table has a user FK with cascade-on-delete and a JSON credential column, while sessions have a nullable indexed user ID. Preserve these starter migrations; any future user deletion/anonymization design must account for their existing behavior and avoid cascading tenant/business history.
 - Local Artisan configuration reported MySQL during Phase 0. PostgreSQL is the approved architectural target for production, not evidence that PostgreSQL is configured. No schema or database was inspected.
@@ -19,7 +19,7 @@ This document defines the foundation design and a proposed implementation plan f
 - The Phase 1.2 recheck found Linux Mint 22.2 (Ubuntu 24.04 base), installed PostgreSQL 16.10 server/client packages with cluster `16/main` down, `psql` 16.10, no response from `pg_isready`, and PHP 8.3 CLI with only PDO MySQL loaded. Artisan now reports the configured default as `pgsql`; no connection was attempted. `.env` was not read, so the source of this config change is unknown.
 - Existing project documentation describes a tenant as one company with multiple outlets/warehouses and explicitly requires backend authorization, tenant-scoped data, no tenant ID trust from browser input, and separate platform administration.
 - Revalidation on 2026-12-24 confirmed Laravel 13.49.0, PHP 8.3.37, Vue 3.5.48, Inertia Laravel 3.8.0 / Vue adapter 3.12.0, TypeScript 5.9.3, Tailwind 4.3.5, Fortify 1.45.0, Wayfinder 0.1.23, Pest 4.7.8 and Pint 1.33.0.
-- The approved project direction confirms Laravel 13, Vue/Inertia v3, TypeScript, Tailwind v4, Fortify, Wayfinder, Pest, Pint, Boost, PostgreSQL target, modular monolith and shared-schema tenancy.
+- The approved project direction confirms Laravel 13, Vue/Inertia v3, TypeScript, Tailwind v4, Fortify, Wayfinder, Pest, Pint, Boost, modular monolith and shared-schema tenancy. The database direction was later superseded by the owner: MariaDB 10.11.13 is the approved local engine via Laravel’s `mysql` driver.
 
 ### Approved direction and remaining design approvals
 
@@ -285,7 +285,7 @@ Write successful mutation audit rows in the same database transaction when audit
 
 ## 10. Tenant isolation test strategy
 
-Tests must use at least tenants A and B with similarly named companies, branches and resources so accidental global lookup is exposed. Keep fast SQLite coverage for portable behavior, but run PostgreSQL integration tests for composite constraints, indexes and concurrency before claiming production-grade DB enforcement. PHPUnit currently configures in-memory SQLite; no PostgreSQL test environment was verified.
+Tests must use at least tenants A and B with similarly named companies, branches and resources so accidental global lookup is exposed. Keep fast SQLite coverage for portable behavior, but run MySQL integration tests for composite constraints, indexes and concurrency before claiming production-grade DB enforcement. PHPUnit currently configures in-memory SQLite; no PostgreSQL test environment was verified.
 
 Required Phase 1 feature/security scenarios:
 
@@ -295,7 +295,7 @@ Required Phase 1 feature/security scenarios:
 - Cross-tenant detail, update, delete, nested relationship, search, pagination, export and file download are denied without leaking record existence or data.
 - Same-tenant branch without an active branch-role assignment is denied; an assigned branch works; cross-tenant branch ID/code is denied.
 - Tenant and branch scoped bindings reject a child record whose parent belongs to another tenant.
-- Direct insert/update attempts with a tenant-A child and tenant-B parent fail composite FK constraints on PostgreSQL.
+- Direct insert/update attempts with a tenant-A child and tenant-B parent fail composite FK constraints on MySQL 8.
 - Invitation wrong email, expired, used, revoked, modified token, unauthorized inviter and role escalation fail; concurrent/replayed accept creates at most one membership/assignment.
 - Role/branch-role assignment changes require permission; self-escalation and removal of the last owner fail according to approved rules.
 - Platform user cannot enter tenant operations without membership; tenant owner cannot access platform operations; no implicit support access.
@@ -342,7 +342,7 @@ Prefer additive migrations with named constraints and safe rollback review. Do n
 - **Optional RBAC package:** not recommended at design stage. A package could reduce permission plumbing but adds dependency/version/configuration and upgrade risk and may complicate branch scoping. Reconsider only against a concrete permission matrix; owner approval is required before installation.
 - **Tenant package:** not proposed. Shared-schema tenant membership is straightforward with first-party Laravel conventions; a package global scope would not replace policies or constraints.
 - **Redis:** not required for the foundation design and not assumed configured. Add only after a production queue/cache need is justified and approved.
-- **Database:** PostgreSQL is the target, but confirm actual major version and provision an isolated PostgreSQL integration environment before DB-specific implementation/testing. Artisan currently reports `pgsql`, but no PostgreSQL PHP driver is loaded and the local PG16 cluster is down; do not change the database configuration in this phase.
+- **Database (historical preflight):** Initial Phase 1.2/2.1 notes targeted MySQL 8 and reported a blocked environment. The owner later approved MariaDB 10.11.13; Phase 2.1/2.2 execution evidence is recorded below.
 
 ## 14. Subscription boundary (no billing implementation)
 
@@ -358,7 +358,7 @@ Define now only the boundary and the requirement that entitlement is separate. D
 
 1. Approve role cardinality: one tenant role per membership and one branch role per membership/branch pair; approve stable permission codes and cross-branch permission semantics. Path-based tenant and branch route conventions are approved.
 2. Confirm last-owner behavior; tenant, membership and invitation lifecycle transitions; archive/retention policy; invitation lifetime; and how email changes affect invitations.
-3. Confirm environment ownership and safe treatment of the existing PostgreSQL 16 cluster. Provision PostgreSQL 18, `pdo_pgsql` and isolated development/test databases through an approved environment task. Do not change current DB configuration in this design phase.
+3. Historical Phase 1.2 provisioning proposal: verify a target database server and separate test database before implementation. Superseded by the owner-approved MariaDB 10.11.13 environment recorded below.
 4. Define audit access, retention, export, IP/user-agent collection and privileged-operator tamper expectations.
 5. Provide/authorize an original checkout or backup recovery source before any source, migration, dependency or configuration changes.
 
@@ -369,43 +369,56 @@ Define now only the boundary and the requirement that entitlement is separate. D
 - Use shared-schema tenancy and shared users with tenant memberships. Do not use `users.tenant_id` as membership authority.
 - Treat a tenant as one company/workspace and use branches as outlets. Do not add a separate company table in the MVP.
 - Use first-party Laravel authorization; no third-party RBAC package during Phase 1.
-- PostgreSQL is the approved target database, not an already-configured local database.
+- MariaDB 10.11.13 is the owner-approved local development/test engine through Laravel’s `mysql` driver (Phase 2.2 update below).
 
-## 17. PostgreSQL adoption strategy
+## 17. Historical MySQL development target and readiness (superseded by Phase 2.2)
 
-PostgreSQL is the approved production target, but the existing checkout is not verified as PostgreSQL-ready. Phase 0 found active local MySQL configuration and SQLite in `.env.example`/PHPUnit; current Artisan config now reports `pgsql`, but the driver/server are unavailable locally. The Phase 1.2 recheck found Artisan `database.default=pgsql`, installed PostgreSQL 16.10 packages with cluster `16/main` down, `pg_isready` reporting no response, and no PHP `pdo_pgsql` extension. `.env` contents were not read; no connection was attempted. Do not change any of these settings as part of this design. Laravel 13's database documentation lists PostgreSQL support from 10.0; PostgreSQL 18 is the owner-approved server target and is community-supported through November 2030. It is not installed/configured here; environment provisioning remains blocked. Use the current PostgreSQL 18 minor when provisioning and verify the selected provider's lifecycle. Keep the existing SQLite test path for fast portable tests only; do not use it as evidence for PostgreSQL locking, composite constraints, index behavior or concurrency.
+The owner changed the current development target from PostgreSQL 18 to MySQL 8.x on 2026-12-24. This supersedes the PostgreSQL target recorded during Phase 1.2; the historical PostgreSQL preflight remains evidence of the prior environment only.
 
-Review differences that affect this domain: composite FK/unique key support and generated index names, transaction isolation/locking, partial indexes only if later needed, case/locale behavior for normalized email and slug, JSON column behavior for safe audit snapshots, migration SQL and constraint naming. Existing migrations use Laravel Schema APIs, `id()`/`foreignId()` and one `json` column for passkey credentials; no raw PostgreSQL/MySQL-specific SQL was found in the migration scan. This is a static file inspection, not a successful migration test on either engine. Prefer portable Laravel schema APIs where they preserve the needed constraints. Verify generated PostgreSQL SQL and run integration tests on the approved PostgreSQL version before declaring compatibility. MySQL configuration remains unchanged until a separately approved configuration task.
+Current local verification found PHP 8.3.37 with `pdo_mysql` loaded; the `mysql` client reports MariaDB 10.11.13, and the MariaDB server package is installed. `mysqladmin ping` cannot connect to `/run/mysqld/mysqld.sock`; service status could not be queried because systemd bus access is restricted. MySQL 8 server is not installed. Laravel currently resolves `database.default` to `pgsql`, and read-only `php artisan migrate:status` fails with `could not find driver`. PHPUnit still configures SQLite `:memory:`. `.env` was not read. No MySQL connection, migration, package installation, service start, or database configuration change was made.
 
-Sources checked 2026-12-24: [Laravel 13 database support](https://laravel.com/php/docs/13.x/database) lists PostgreSQL 10.0+; [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/) lists PostgreSQL 18 as supported through November 14, 2030. Correct version selection and extension provisioning remain environment decisions.
+The Phase 2.1 implementation gate therefore remains blocked until a working MySQL 8 server and a separate test database are available and Laravel is safely configured to use the verified development database. Do not silently substitute MariaDB. Use InnoDB, `utf8mb4`, an installed-server-supported Unicode collation, and strict SQL behavior once the actual MySQL 8 server is verified. Test composite foreign keys and delete behavior against MySQL itself; do not rely on SQLite results as proof of MySQL integrity. Keep migrations Laravel-native where practical and document any MySQL-specific constraints.
+
+The owner has explicitly deferred Git/GitHub checks for Phase 2.1. Do not initialize or modify `.git`; the missing Git baseline is no longer a blocker for this owner-authorized phase, but it remains a limitation for diff/recovery evidence.
+
+A separate isolated MySQL test database must be verified before running tests that refresh or migrate a database. No destructive command may target the development database. See `ENVIRONMENT_READINESS.md` for the previous PostgreSQL preflight, which is retained as historical context and is not the current engine decision.
 
 ## 18. Repository safety gate
 
-Phase 0 and revalidation on 2026-12-24 both found `.git` as an empty directory. `git status --short --branch` and `git rev-parse --show-toplevel` both fail with `fatal: not a git repository`. There is no verifiable branch, commit or working-tree diff. No external backup or source of restorable Git metadata has been identified in the provided workspace. Therefore source, migration, dependency and configuration changes are blocked until the owner provides/restores a valid checkout or explicitly identifies a backup and authorizes a safe recovery process. Do not run `git init`, reset, checkout, clean or overwrite files. Architecture planning and authorized documentation work may continue.
+Phase 0 and revalidation found `.git` as an empty directory and Git worktree commands fail. The owner explicitly deferred Git/GitHub checks for Phase 2.1, so this is accepted as a review-baseline limitation and is not a blocker under that override. Do not run `git init`, reset, checkout, clean, stage, commit, or overwrite Git metadata.
 
 ## 19. Minimum implementation proposal after repository gate
 
 This is a proposal, not authorization to implement. First implementation should be a narrow SaaS foundation slice, not all future modules:
 
-1. Agree the exact tenant, membership, branch and permission schema/statuses plus PostgreSQL 18 test provision and acceptance cases.
+1. Agree the exact tenant, membership, branch and permission schema/statuses plus MySQL 8 development and isolated-test provision and acceptance cases.
 2. Add additive migrations for `tenants`, `branches`, `tenant_memberships`, invitations and the minimal first-party permission/role/branch-role-assignment tables. Preserve current `users`/Fortify migrations and use explicit tenant-aware constraints. Add audit persistence only when the first audited mutation is implemented in the slice.
 3. Add only the necessary Eloquent models/relationships in the existing `app/Models` convention. Keep `User` and authentication behavior intact.
 4. Add tenant context/resolution under approved `app/Core/Tenancy`, one tenant context middleware under existing `app/Http/Middleware`, and registration in `bootstrap/app.php`. Add focused policies and actions; do not add a module registry/service provider framework.
 5. Keep route registration in existing `routes/web.php` initially, using named prefixed route groups. Split route files only if actual route growth justifies it. Keep platform routes in their own named/middleware group without implicit tenant access.
 6. Add invitation/onboarding backend behavior only to the approved foundation acceptance scope; full onboarding UX is not part of this design task. Add Vue code in `resources/js/modules` only when that UI is approved, reusing starter layouts/components and Wayfinder.
-7. Add focused Pest tests for member resolution, forbidden access, branch-role assignments, platform separation, invitations and tenant-aware PostgreSQL constraints. Keep tests isolated; do not claim PostgreSQL behavior based only on SQLite.
+7. Add focused Pest tests for member resolution, forbidden access, branch-role assignments, platform separation, invitations and tenant-aware MySQL constraints. Keep tests isolated; do not claim MySQL behavior based only on SQLite.
 
 No new module service provider is needed initially. Laravel's normal route, provider and autoload conventions are sufficient; avoid a custom module registration mechanism until a concrete need appears. The first UI should reuse the starter app/auth layouts and existing component library, not create an alternative SPA shell.
 
 ## 20. Subsequent phase acceptance gates
 
 - **Foundation:** Fortify user can be a member of multiple tenants; onboarding creates tenant plus owner membership atomically; invitation acceptance is verified, expiring and single use; tenant switching revalidates active membership; platform and tenant access remain separate.
-- **Isolation:** tenant A cannot access tenant B through URL, body, query, binding, relationship, export, file, cache or job; branch-role assignments limit same-tenant access; composite DB constraints reject cross-tenant references on PostgreSQL.
+- **Isolation:** tenant A cannot access tenant B through URL, body, query, binding, relationship, export, file, cache or job; branch-role assignments limit same-tenant access; composite DB constraints reject cross-tenant references on MySQL 8.
 - **Authorization:** every protected operation has a server-side policy/permission check and relevant branch scope. Role assignment/revocation and last-owner rules are tested; UI hiding is not the security boundary.
 - **Persistence and audit:** tenant/branch unique constraints are enforced; sensitive access changes create safe audit evidence; historical records are retained on archival/revocation.
-- **Quality gate:** relevant Pest suite passes; PostgreSQL integration assertions execute on PostgreSQL; Pint runs after PHP changes; frontend checks/build run only for changed frontend work. Record commands, failures and unrun checks accurately.
-- **Safety gate:** valid Git tree and reviewed diff exist before source changes. No production DB/config changes or migration execution occur without separate explicit approval.
+- **Quality gate:** relevant Pest suite passes; MySQL integration assertions execute on MySQL 8; Pint runs after PHP changes; frontend checks/build run only for changed frontend work. Record commands, failures and unrun checks accurately.
+- **Safety gate:** owner has explicitly deferred Git checks for Phase 2.1; do not modify Git metadata. No production DB/config changes or migrations occur without explicit environment confirmation.
 
-## 21. Approval gate
+## 21. Historical approval gate (superseded by Phase 2.2 implementation)
 
-The high-level direction, path tenant routes and branch-scoped role requirement are approved. Remaining role cardinality/permission details, lifecycle transitions, audit policy, valid repository safety baseline and isolated PostgreSQL 18 test environment remain gates. Implementation must wait for those gates and explicit phase approval. Implementation then follows the project's DoD with tenant-isolation feature tests and database constraint checks on PostgreSQL. No implementation was started as part of this document.
+Historical Phase 1 approval gate. Phase 2.2 implementation proceeded under the owner's later approval of MariaDB 10.11.13 and active-role permission union semantics. Remaining open decisions are lifecycle transitions, audit policy, role-management safeguards, production operations and future module requirements.
+
+
+## Phase 2.2 implementation record (2026-12-24)
+
+**Status: COMPLETE for tenant context and authorization foundation.** The implementation follows the approved `/app/{tenant}` path and nested branch route convention; it does not implement subdomain/custom-domain resolution. A container-scoped `TenantContext` stores the authenticated user, active tenant, validated membership and optional branch, and exposes scoped lookups for active role assignments. Tenant resolution requires an active tenant and active membership matching the current user. Branch resolution requires an active branch within the tenant and an active branch-role assignment. Context is reset before tenant resolution and is request scoped.
+
+Tenant and branch policies are registered in `AppServiceProvider`; Gate `tenant.permission` combines permissions from all active roles at the same scope, per the owner-approved union decision. Branch-scoped permission checks require the resolved active branch. `BelongsToTenant` applies a fail-closed global scope and rejects tenant reassignment or writes/deletes outside the active tenant. It is a reusable convention for tenant-owned models; current Branch HTTP lookup additionally uses explicit tenant predicates. No Phase 2.2 migration or package change was needed.
+
+Verification: `php artisan test --compact` passed 60 tests / 255 assertions on isolated `ryupos_test` using MariaDB 10.11.13; `vendor/bin/pint --dirty --format agent` passed. Invitation/onboarding workflows, role administration, platform authorization, audit persistence and background-job workflows remain unimplemented.

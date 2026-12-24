@@ -63,4 +63,4 @@ Please provide one of:
 - The exact location and identity of a valid backup, authorizing read-only inspection; or
 - Confirmation that no history/backup exists and explicit authorization for a **separate future task** to create a new repository after the backup and exclusion review.
 
-Until that decision and a safe reviewable Git baseline exist, continue with documentation-only work. Application source, migrations, dependencies and configuration remain blocked.
+Owner override (2026-12-24): Git/GitHub integration and baseline checks are deferred for Phase 2.1. This supersedes the source-change block above for that phase only. Do not initialize, recover, stage, commit, push, or otherwise modify Git metadata. The missing Git baseline remains a limitation for diff and recovery evidence.

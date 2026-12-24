@@ -1,10 +1,10 @@
 # Multi-Tenancy Specification
 
 ## Model
-Shared PostgreSQL schema with tenant_id on each tenant-owned table. Global users can belong to many tenants through membership. Tenant is one company/workspace. Outlets and warehouses belong to one tenant; actor access restricted by membership roles and location grants. Global plan catalog and platform credentials/settings are separate; subscriptions/invoices/payments are tenant-scoped even when visible in authorized platform views.
+Shared relational schema (approved local development engine: MariaDB 10.11.13 through Laravel’s `mysql` driver) with tenant_id on each tenant-owned table. Global users can belong to many tenants through membership. Tenant is one company/workspace. Outlets and warehouses belong to one tenant; actor access restricted by membership roles and location grants. Global plan catalog and platform credentials/settings are separate; subscriptions/invoices/payments are tenant-scoped even when visible in authorized platform views.
 
 ## Tenant resolution
-Proposed explicit path /app/{tenant:slug}/... (or starter-compatible equivalent after audit). Membership must be active and match route tenant before context initialization. Last selected workspace in session is convenience, never authority. Switching tenant validates membership and clears tenant-specific UI state. Invitations bind tenant/email, expiry and single-use token; prevent unauthorized acceptance or role escalation.
+Implemented path `/app/{tenant}/...` routes resolve a tenant by slug and require an active membership. Membership must be active and match route tenant before context initialization. Tenant switching is path-based and revalidates membership on every request. A request-scoped context clears tenant/branch state before resolution; no session tenant is used as authority. Invitation workflows are not implemented in this slice.
 
 - Ignore/reject tenant_id in client writes. Assign tenant_id from verified context.
 - Tenant context is explicit and required; fail closed where no context exists.
@@ -28,3 +28,12 @@ Proposed explicit path /app/{tenant:slug}/... (or starter-compatible equivalent 
 
 ## Test matrix
 Use independent tenants A/B with similar SKU, document refs, names, and roles. A cannot read/edit/delete/approve B by forged tenant slug/ID/body, route binding, invoice id, export path, search suggestion or queued work. Member in both tenants can switch safely and never accesses unselected context. Tenant Owner cannot reach platform actions; Super Admin cannot directly operate POS from admin role. Test actor scope within the same tenant (outlet and warehouse), invitations, removed membership, role revocation, expired subscription and feature limits. Include job context reset after failed job, same cache key across tenants and parallel resource-limit creation.
+
+
+## Phase 2.2 implementation status
+
+Implemented: `App\Core\Tenancy\TenantContext` is container-scoped; `ResolveTenantContext` requires an active tenant and active membership belonging to the authenticated user; `ResolveBranchContext` resolves active branches under that tenant and requires an active branch-role assignment. Tenant and branch routes reuse the starter Dashboard and expose only tenant/branch id, name, slug and branch code in their Inertia props. Invalid tenant and branch contexts return 404.
+
+`App\Concerns\BelongsToTenant` provides a fail-closed global query scope and enforces tenant ownership on model save/delete. Current branch lookups also use explicit tenant predicates. `tenant.permission` is a Laravel Gate backed by active tenant/branch role assignments and permissions. Permissions from all active roles at the same scope are combined; branch permissions require the active branch context.
+
+Verified with the complete Pest suite on `ryupos_test` (MariaDB 10.11.13): 60 tests, 255 assertions passed. No invitation, role-management, platform-admin, subscription entitlement, audit, file, cache, or job workflows are implemented by Phase 2.2.

@@ -2,9 +2,23 @@
 
 **Phase:** 1.2 — readiness preflight only  
 **Date:** 2026-12-24  
-**Status:** BLOCKED for PostgreSQL implementation/testing; no environment changes made
+**Status:** MariaDB 10.11.13 is approved and verified for local development and tests through Laravel’s `mysql` driver.
 
-This report records read-only local observations. It does not prove the configured database is reachable, identify production infrastructure, or authorize package, service, or configuration changes. `.env` contents were not read.
+The Phase 1.2 PostgreSQL and initial MySQL readiness findings below are historical. Phase 2.2 owner direction approves MariaDB 10.11.13, and actual migrations/tests have run against it. The Laravel driver remains `mysql`. Development database: `ryupos`; test database: `ryupos_test`. Git checks and metadata changes are deferred.
+
+
+## Historical preflight (superseded by Phase 2.2 approval above)
+
+The owner selected MySQL 8.x as the current development target, explicitly deferred Git/GitHub checks for Phase 2.1, and authorized continuing without PostgreSQL. This does not authorize destructive database operations.
+
+- PHP 8.3.37 has `pdo_mysql` loaded.
+- `/usr/bin/mysql` identifies itself as MariaDB client 10.11.13; installed server packages are MariaDB 10.11.13, not MySQL 8.
+- `mysqladmin ping` cannot connect to `/run/mysqld/mysqld.sock`; service status checks could not access systemd.
+- `mysql-server-8.0` is not installed; an apt candidate is available, but no package was installed.
+- Artisan still resolves `database.default` to `pgsql`. `php artisan migrate:status` failed with `could not find driver` on the pgsql connection.
+- PHPUnit continues to use SQLite `:memory:`; no isolated MySQL test database is configured or verified.
+
+**Phase 2.1 result: BLOCKED before source or schema changes.** The minimum next step is an owner-approved, working MySQL 8 server and a separate test database, followed by safe Laravel connection configuration. MariaDB is not being silently substituted for the approved MySQL 8 target. No package installation, service start, database connection, migration, or configuration change was performed.
 
 ## Verified local state
 
@@ -51,9 +65,9 @@ sudo apt install postgresql-18 php8.3-pgsql
 
 Do not run `pg_upgrade`, start/modify the existing PG16 cluster, alter Laravel configuration, run migrations, create databases, or use `migrate:fresh` as part of this design/readiness phase.
 
-## Readiness gate
+## Historical Phase 1.2 readiness gate (superseded)
 
-**Current result: BLOCKED.** Required before DB-dependent foundation implementation:
+**Historical result: BLOCKED before Phase 2.1.** These requirements were replaced by the owner’s Phase 2.2 MariaDB direction:
 
 - Owner confirms host ownership and safe treatment of the existing PG16 cluster.
 - PostgreSQL 18 server and PHP `pdo_pgsql` are provisioned from approved sources.
@@ -62,4 +76,13 @@ Do not run `pg_upgrade`, start/modify the existing PG16 cluster, alter Laravel c
 - PostgreSQL composite-FK, uniqueness, locking and concurrent owner/invitation tests are designed and can run on the target major.
 - Repository recovery restores a valid reviewable Git baseline before source/migration/config changes.
 
-No package install, service start, database connection, query, configuration change, migration or test was performed for this report.
+This historical preflight did not perform a package install, service start, database connection, query, configuration change, migration or test.
+
+
+## Phase 2.2 current verification
+
+- Laravel resolves `database.default` as `mysql` and has `pdo_mysql` loaded. The connected server identifies as MariaDB 10.11.13.
+- The six Phase 2.1 schema migrations are applied to `ryupos`.
+- PHPUnit sets `DB_CONNECTION=mysql` and `DB_DATABASE=ryupos_test`; the full suite ran there and passed 60 tests / 255 assertions.
+- No database configuration, schema or service changes were made in Phase 2.2. No destructive test ran against `ryupos`.
+- This verification makes no claim about MySQL 8 or PostgreSQL compatibility.
