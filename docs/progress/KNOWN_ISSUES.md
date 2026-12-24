@@ -1,0 +1,18 @@
+# Known Issues & Blockers
+
+Audit findings below are verified only to the extent stated. No ERP implementation has been tested, and absence claims are based on the inspected current application tree.
+
+| ID | Severity | Type | Description | Status / resolution |
+|---|---|---|---|---|
+| PLAN-001 | Medium | Audit limitation | `.git` is present as an empty directory; `git status`/`rev-parse` fail, so branch, commit and tracked pre-existing modifications are unknown. | OPEN; provide a usable checkout / Git metadata before change review |
+| PLAN-002 | TBD | Decision | Subscription payment gateway/provider sandbox and credentials not selected. | OPEN; resolve before Phase 3 gate |
+| PLAN-003 | TBD | Decision | Tax/discount/refund details, trial/grace/retention and exact pricing unconfirmed. | OPEN; decide before related slice |
+| PLAN-004 | High | Environment blocker | PostgreSQL 18 is the approved target but not ready locally. Artisan currently reports `pgsql` (Phase 0 reported MySQL); `.env` was not read, so the change source is unknown. PHP 8.3.37 has only PDO MySQL loaded; PostgreSQL 16.10 cluster `16/main` is down, `pg_isready` reports no response, and current apt sources have no PG18 candidate. `.env.example`/PHPUnit use SQLite. | BLOCKED; owner approves host/package-source plan and provisions PostgreSQL 18 plus `pdo_pgsql` and isolated databases; see `docs/architecture/ENVIRONMENT_READINESS.md` |
+| PLAN-005 | Medium | Prerequisite | Laravel Boost is configured in `.mcp.json` and `boost.json`, but no Boost MCP tool was available in this session. | OPEN; use Boost tools when exposed; manual read-only inspection completed for Phase 0 |
+| PLAN-006 | Low | Architecture implementation note | The approved `app/Core` and `app/Modules` and `resources/js/modules` targets do not exist yet. No empty directories should be created; introduce only the minimum needed after repository safety is restored and a coding slice is approved. | RESOLVED as architecture direction; implementation deferred |
+| PLAN-007 | Low | Verification | Tests, lint, PHPStan, frontend check/typecheck and build were not run; Phase 0 was an audit and no code changed. | OPEN; run relevant checks in implementation phases, verify test DB isolation first |
+| PLAN-008 | Low | Dependency decision | No ERP-specific dependency exists in inspected direct dependencies; current installed package set is documented. Any RBAC, tenancy, payment or Redis package requires justification and approval before adding. | OPEN; decide only when implementation needs are known |
+| PLAN-009 | High | Repository safety blocker | Revalidation on 2026-12-24 found `.git` is an empty directory; `HEAD`/`config` are missing and all Git worktree checks fail. `.env` metadata changed since the earlier Phase 1 listing; contents were not read. No RyuPOS backup was found in the bounded workspace check and no owner-designated recovery source is known. PostgreSQL 18 is the approved target, but local preflight is blocked: Artisan says `pgsql`, the driver is absent, PG16 cluster is down, and PG18 has no configured apt candidate. Source, migration, dependency and configuration changes cannot be safely reviewed against Phase 0. | BLOCKED; owner must provide the original checkout or identify/authorize a backup recovery process; do not initialize/reset/overwrite |
+
+## Finding template
+Issue ID / date / Critical-High-Medium-Low / requirement / affected path-line / reproduction and evidence / expected vs actual / root cause if known / mitigation or fix / verification command/result / status. Keep security findings private within authorized project; don't include secrets. Classify suspected vs verified. Close only once retested.
