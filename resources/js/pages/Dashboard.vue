@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { Head } from '@inertiajs/vue3';
+import { Head, Link } from '@inertiajs/vue3';
 import PlaceholderPattern from '@/components/PlaceholderPattern.vue';
 import { dashboard } from '@/routes';
+import { show as billingShow } from '@/routes/tenant/billing';
+
+defineProps<{ tenantContext?: { tenant: { slug: string; name: string } } }>();
 
 defineOptions({
     layout: {
@@ -21,6 +24,7 @@ defineOptions({
     <div
         class="flex h-full flex-1 flex-col gap-4 overflow-x-auto rounded-xl p-4"
     >
+        <section v-if="tenantContext" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-5"><div><p class="text-sm text-muted-foreground">{{ tenantContext.tenant.name }}</p><h2 class="font-semibold">Kelola subscription</h2></div><Link :href="billingShow.url({ tenant: tenantContext.tenant.slug })" class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Billing</Link></section>
         <div class="grid auto-rows-min gap-4 md:grid-cols-3">
             <div
                 class="relative aspect-video overflow-hidden rounded-xl border border-sidebar-border/70 dark:border-sidebar-border"

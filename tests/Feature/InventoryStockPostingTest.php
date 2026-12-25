@@ -1,0 +1,402 @@
+<?php
+
+use App\Core\Tenancy\TenantContext;
+use App\Models\Core\Authorization\Models\BranchRoleAssignment;
+use App\Models\Core\Authorization\Models\Permission;
+use App\Models\Core\Authorization\Models\TenantRole;
+use App\Models\Core\Authorization\Models\TenantRoleAssignment;
+use App\Models\Core\Organization\Models\Branch;
+use App\Models\Core\Tenancy\Models\Tenant;
+use App\Models\Core\Tenancy\Models\TenantMembership;
+use App\Models\Modules\Inventory\Models\InventoryBalance;
+use App\Models\Modules\Inventory\Models\InventoryUnit;
+use App\Models\Modules\Inventory\Models\OutletWarehouse;
+use App\Models\Modules\Inventory\Models\Product;
+use App\Models\Modules\Inventory\Models\ProductCategory;
+use App\Models\Modules\Inventory\Models\StockDocument;
+use App\Models\Modules\Inventory\Models\Warehouse;
+use App\Models\Modules\Inventory\Models\WarehouseUserAssignment;
+use App\Models\Modules\Platform\Models\Plan;
+use App\Models\Modules\Subscription\Models\Subscription;
+use App\Models\User;
+use App\Modules\Inventory\Actions\PostStockDocument;
+use App\Modules\Inventory\Actions\SeedInventoryDemoData;
+use App\Modules\Inventory\Enums\StockDocumentType;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia;
+
+function createInventoryBranchContext(): array
+{
+    $user = User::factory()->create(['email_verified_at' => now()]);
+    $tenant = Tenant::factory()->create();
+    $membership = TenantMembership::factory()->for($tenant)->for($user)->create();
+    $branch = Branch::factory()->for($tenant)->create();
+    $role = TenantRole::factory()->for($tenant)->branchScoped()->create();
+    $tenantRole = TenantRole::factory()->for($tenant)->tenantScoped()->create();
+    foreach (['inventory.read', 'inventory.stocks.post', 'inventory.products.manage', 'inventory.warehouses.manage'] as $code) {
+        $permission = Permission::query()->firstOrCreate(
+            ['code' => $code],
+            ['scope' => 'tenant', 'name' => $code, 'module' => 'inventory'],
+        );
+        $tenantRole->permissions()->attach($permission->getKey(), [
+            'tenant_id' => $tenant->getKey(),
+            'role_scope' => 'tenant',
+        ]);
+    }
+    TenantRoleAssignment::factory()->create([
+        'tenant_id' => $tenant->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+        'tenant_role_id' => $tenantRole->getKey(),
+    ]);
+    BranchRoleAssignment::factory()->create([
+        'tenant_id' => $tenant->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+        'branch_id' => $branch->getKey(),
+        'tenant_role_id' => $role->getKey(),
+    ]);
+    app(TenantContext::class)->resolveTenant($tenant, $membership, $user);
+    app(TenantContext::class)->resolveBranch($branch);
+    $warehouse = Warehouse::factory()->for($tenant)->create();
+    OutletWarehouse::factory()->for($tenant)->create([
+        'branch_id' => $branch->getKey(),
+        'warehouse_id' => $warehouse->getKey(),
+        'is_default' => true,
+    ]);
+    WarehouseUserAssignment::query()->create([
+        'tenant_id' => $tenant->getKey(),
+        'warehouse_id' => $warehouse->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+    ]);
+    $unit = InventoryUnit::factory()->for($tenant)->create(['decimal_places' => 3]);
+    $product = Product::factory()->for($tenant)->create(['inventory_unit_id' => $unit->getKey()]);
+    $plan = Plan::query()->create(['name' => 'Inventory Test', 'slug' => 'inventory-test', 'status' => 'active']);
+    $planVersion = $plan->versions()->create([
+        'version' => 1,
+        'status' => 'published',
+        'display_name' => 'Inventory Test',
+        'description' => 'Inventory test plan',
+        'monthly_price_idr' => 100000,
+        'yearly_price_idr' => 1000000,
+        'module_codes' => ['inventory'],
+        'entitlements' => ['inventory.basic' => true],
+        'limits' => ['inventory.warehouses_limit' => 1],
+        'trial_days' => 0,
+        'sort_order' => 0,
+        'is_featured' => false,
+        'cta_label' => 'Pilih paket',
+    ]);
+    Subscription::query()->create([
+        'tenant_id' => $tenant->getKey(),
+        'plan_version_id' => $planVersion->getKey(),
+        'created_by_user_id' => $user->getKey(),
+        'status' => 'active',
+        'billing_interval' => 'monthly',
+        'amount_idr' => 100000,
+        'currency' => 'IDR',
+        'plan_snapshot' => [
+            'module_codes' => ['inventory'],
+            'entitlements' => ['inventory.basic' => true],
+            'limits' => ['inventory.warehouses_limit' => 1],
+        ],
+        'current_period_started_at' => now(),
+        'current_period_ends_at' => now()->addMonth(),
+    ]);
+    Auth::login($user);
+
+    return compact('user', 'tenant', 'membership', 'branch', 'warehouse', 'product');
+}
+
+test('stock posting is idempotent and updates the tenant warehouse balance once', function () {
+    $context = createInventoryBranchContext();
+    $payload = [
+        'warehouse_id' => $context['warehouse']->getKey(),
+        'type' => 'opening',
+        'idempotency_key' => 'opening-inventory-test-1',
+        'items' => [['product_id' => $context['product']->getKey(), 'quantity' => '12.375']],
+    ];
+    $url = route('tenant.branches.inventory.documents.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+
+    $this->post($url, $payload)->assertRedirect();
+    $this->post($url, $payload)->assertRedirect();
+
+    expect(StockDocument::query()->where('tenant_id', $context['tenant']->getKey())->count())->toBe(1)
+        ->and(InventoryBalance::query()->where('tenant_id', $context['tenant']->getKey())->value('quantity_on_hand'))->toBe('12.375');
+
+    $document = StockDocument::query()->where('tenant_id', $context['tenant']->getKey())->firstOrFail();
+    expect(fn () => $document->items()->firstOrFail()->delete())
+        ->toThrow(LogicException::class);
+
+    $this->get(route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('recentMovements.0.balanceAfter', '12.375'));
+});
+
+test('inventory page is branch scoped and an issue with insufficient stock is rejected atomically', function () {
+    $context = createInventoryBranchContext();
+    $this->get(route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('inventory/Index')
+        ->has('products.data', 1));
+
+    $this->post(route('tenant.branches.inventory.documents.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), [
+        'warehouse_id' => $context['warehouse']->getKey(),
+        'type' => 'issue',
+        'reason' => 'Test insufficient stock',
+        'idempotency_key' => 'issue-inventory-test-1',
+        'items' => [['product_id' => $context['product']->getKey(), 'quantity' => '1.000']],
+    ])->assertSessionHasErrors('items');
+
+    expect(StockDocument::query()->where('tenant_id', $context['tenant']->getKey())->count())->toBe(0)
+        ->and(InventoryBalance::query()->where('tenant_id', $context['tenant']->getKey())->count())->toBe(0);
+});
+
+test('CSV products can be previewed with validation and imported after a clean preview', function () {
+    $context = createInventoryBranchContext();
+    $unitCode = InventoryUnit::query()->where('tenant_id', $context['tenant']->getKey())->value('code');
+    $pageUrl = route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+    $previewUrl = route('tenant.branches.inventory.products.import.preview', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+    $csv = "name,sku,barcode,product_category_slug,unit_code,purchase_price_idr,selling_price_idr\nDemo CSV Product,CSV-001,,,$unitCode,10000,15000\n";
+    $file = UploadedFile::fake()->createWithContent('products.csv', $csv);
+
+    $this->from($pageUrl)->post($previewUrl, ['file' => $file])->assertRedirect($pageUrl);
+    $this->get($pageUrl)->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('inventory/Index')
+        ->where('csvPreview.total', 1)
+        ->where('csvPreview.errors', [])
+        ->where('csvPreview.preview.0.sku', 'CSV-001'));
+
+    $file = UploadedFile::fake()->createWithContent('products.csv', $csv);
+    $this->post(route('tenant.branches.inventory.products.import', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), ['file' => $file])->assertRedirect();
+
+    expect(Product::query()->where('tenant_id', $context['tenant']->getKey())->where('sku', 'CSV-001')->exists())->toBeTrue();
+});
+
+test('CSV preview shows row errors and prevents import when SKU already exists', function () {
+    $context = createInventoryBranchContext();
+    $pageUrl = route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+    $unitCode = InventoryUnit::query()->where('tenant_id', $context['tenant']->getKey())->value('code');
+    $file = UploadedFile::fake()->createWithContent(
+        'duplicate-products.csv',
+        "name,sku,barcode,product_category_slug,unit_code,purchase_price_idr,selling_price_idr\nDuplicate,{$context['product']->sku},,,{$unitCode},100,200\n",
+    );
+
+    $this->from($pageUrl)->post(route('tenant.branches.inventory.products.import.preview', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), ['file' => $file])->assertRedirect($pageUrl);
+    $this->get($pageUrl)->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('csvPreview.total', 1)
+        ->has('csvPreview.errors', 1)
+        ->where('csvPreview.preview.0.sku', $context['product']->sku));
+
+    expect(DB::table('products')->where('tenant_id', $context['tenant']->getKey())->count())->toBe(1);
+});
+
+test('local demo inventory seeding is scoped to the verified owner and idempotent', function () {
+    $owner = User::factory()->create(['email' => 'demo-owner@example.test', 'email_verified_at' => now()]);
+    $seeder = app(SeedInventoryDemoData::class);
+
+    $first = $seeder->handle($owner);
+    $second = $seeder->handle($owner);
+
+    expect($first['tenant']->getKey())->toBe($second['tenant']->getKey())
+        ->and($first['branch']->getKey())->toBe($second['branch']->getKey())
+        ->and($first['products'])->toBe(8)
+        ->and(DB::table('products')->where('tenant_id', $first['tenant']->getKey())->count())->toBe(8)
+        ->and(DB::table('stock_documents')->where('tenant_id', $first['tenant']->getKey())->count())->toBe(3)
+        ->and(DB::table('stock_documents')->where('reference', 'DEMO-RECEIPT-001')->value('source_name'))->toBe('Supplier Demo')
+        ->and(app(TenantContext::class)->tenantId())->toBeNull();
+});
+
+test('warehouse access can only be assigned to an active member of the current outlet', function () {
+    $context = createInventoryBranchContext();
+    $member = User::factory()->create(['email_verified_at' => now()]);
+    $membership = TenantMembership::factory()->for($context['tenant'])->for($member)->create();
+    $branchRole = TenantRole::factory()->for($context['tenant'])->branchScoped()->create();
+    BranchRoleAssignment::factory()->create([
+        'tenant_id' => $context['tenant']->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+        'branch_id' => $context['branch']->getKey(),
+        'tenant_role_id' => $branchRole->getKey(),
+    ]);
+    $url = route('tenant.branches.inventory.warehouses.members.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'warehouse' => $context['warehouse']->getKey(),
+    ]);
+
+    $this->post($url, ['tenant_membership_id' => $membership->getKey()])->assertRedirect();
+    expect(WarehouseUserAssignment::query()
+        ->where('tenant_id', $context['tenant']->getKey())
+        ->where('warehouse_id', $context['warehouse']->getKey())
+        ->where('tenant_membership_id', $membership->getKey())
+        ->exists())->toBeTrue();
+
+    $this->delete(route('tenant.branches.inventory.warehouses.members.destroy', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'warehouse' => $context['warehouse']->getKey(),
+        'membership' => $membership->getKey(),
+    ]))->assertRedirect();
+
+    expect(WarehouseUserAssignment::query()
+        ->where('tenant_id', $context['tenant']->getKey())
+        ->where('warehouse_id', $context['warehouse']->getKey())
+        ->where('tenant_membership_id', $membership->getKey())
+        ->exists())->toBeFalse();
+});
+
+test('a branch member without warehouse assignment cannot post stock into that warehouse', function () {
+    $context = createInventoryBranchContext();
+    $member = User::factory()->create(['email_verified_at' => now()]);
+    $membership = TenantMembership::factory()->for($context['tenant'])->for($member)->create();
+    $tenantRole = TenantRole::factory()->for($context['tenant'])->tenantScoped()->create();
+    foreach (['inventory.read', 'inventory.stocks.post'] as $code) {
+        $permission = Permission::query()->where('code', $code)->firstOrFail();
+        $tenantRole->permissions()->attach($permission->getKey(), [
+            'tenant_id' => $context['tenant']->getKey(),
+            'role_scope' => 'tenant',
+        ]);
+    }
+    TenantRoleAssignment::factory()->create([
+        'tenant_id' => $context['tenant']->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+        'tenant_role_id' => $tenantRole->getKey(),
+    ]);
+    $branchRole = TenantRole::factory()->for($context['tenant'])->branchScoped()->create();
+    BranchRoleAssignment::factory()->create([
+        'tenant_id' => $context['tenant']->getKey(),
+        'tenant_membership_id' => $membership->getKey(),
+        'branch_id' => $context['branch']->getKey(),
+        'tenant_role_id' => $branchRole->getKey(),
+    ]);
+    Auth::login($member);
+
+    $this->post(route('tenant.branches.inventory.documents.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), [
+        'warehouse_id' => $context['warehouse']->getKey(),
+        'type' => 'opening',
+        'idempotency_key' => 'unassigned-warehouse-post',
+        'items' => [['product_id' => $context['product']->getKey(), 'quantity' => '1.000']],
+    ])->assertNotFound();
+
+    expect(DB::table('stock_documents')->where('tenant_id', $context['tenant']->getKey())->count())->toBe(0);
+});
+
+test('inventory writes are denied when the active subscription lacks the inventory entitlement', function () {
+    $context = createInventoryBranchContext();
+    $subscription = Subscription::query()->where('tenant_id', $context['tenant']->getKey())->firstOrFail();
+    $snapshot = $subscription->plan_snapshot;
+    $snapshot['entitlements']['inventory.basic'] = false;
+    $subscription->update(['plan_snapshot' => $snapshot]);
+
+    $this->post(route('tenant.branches.inventory.documents.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), [
+        'warehouse_id' => $context['warehouse']->getKey(),
+        'type' => 'opening',
+        'idempotency_key' => 'missing-inventory-entitlement',
+        'items' => [['product_id' => $context['product']->getKey(), 'quantity' => '1.000']],
+    ])->assertForbidden();
+
+    expect(DB::table('stock_documents')->where('tenant_id', $context['tenant']->getKey())->count())->toBe(0);
+});
+
+test('warehouse archive preserves history and requires a replacement for the outlet default', function () {
+    $context = createInventoryBranchContext();
+    $replacement = Warehouse::factory()->for($context['tenant'])->create(['code' => 'WH-REPLACEMENT']);
+    OutletWarehouse::query()->create([
+        'tenant_id' => $context['tenant']->getKey(),
+        'branch_id' => $context['branch']->getKey(),
+        'warehouse_id' => $replacement->getKey(),
+        'is_default' => false,
+    ]);
+
+    $this->post(route('tenant.branches.inventory.warehouses.archive', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'warehouse' => $context['warehouse']->getKey(),
+    ]))->assertRedirect();
+
+    expect($context['warehouse']->fresh()->status)->toBe('inactive')
+        ->and(OutletWarehouse::query()->where('warehouse_id', $replacement->getKey())->value('is_default'))->toBeTrue();
+});
+
+test('category updates work and unit precision cannot change after products use the unit', function () {
+    $context = createInventoryBranchContext();
+    $category = ProductCategory::query()->create([
+        'tenant_id' => $context['tenant']->getKey(),
+        'name' => 'Old category',
+        'slug' => 'old-category',
+        'status' => 'active',
+    ]);
+    $this->put(route('tenant.branches.inventory.categories.update', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'category' => $category->getKey(),
+    ]), ['name' => 'Updated category', 'slug' => 'updated-category'])->assertRedirect();
+
+    $unit = $context['product']->unit;
+    $this->put(route('tenant.branches.inventory.units.update', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'unit' => $unit->getKey(),
+    ]), ['code' => $unit->code, 'name' => 'Updated unit', 'decimal_places' => 0])->assertSessionHasErrors('decimal_places');
+
+    expect($category->fresh()->name)->toBe('Updated category')
+        ->and($unit->fresh()->name)->not->toBe('Updated unit');
+});
+
+test('stock threshold marks a low balance in the current branch warehouse', function () {
+    $context = createInventoryBranchContext();
+    app(PostStockDocument::class)->handle(
+        $context['tenant'],
+        $context['user'],
+        $context['warehouse'],
+        StockDocumentType::Opening,
+        [['product_id' => $context['product']->getKey(), 'quantity' => '4.000']],
+        'threshold-opening-test',
+    );
+    $this->post(route('tenant.branches.inventory.thresholds.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), [
+        'warehouse_id' => $context['warehouse']->getKey(),
+        'product_id' => $context['product']->getKey(),
+        'minimum_quantity' => '5.000',
+    ])->assertRedirect();
+
+    $this->get(route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('lowStock.0.sku', $context['product']->sku)
+        ->where('lowStock.0.minimumQuantity', '5.000'));
+});
