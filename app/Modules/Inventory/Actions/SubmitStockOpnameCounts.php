@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Actions;
 
 use App\Core\Tenancy\TenantContext;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Modules\Inventory\Services\InventoryQuantity;
 use App\Modules\Inventory\Services\WarehouseAccess;
 use Illuminate\Support\Facades\DB;
@@ -61,6 +62,16 @@ class SubmitStockOpnameCounts
                 'submitted_by_user_id' => $context->user()->getKey(),
                 'submitted_at' => now(),
             ])->save();
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $locked->tenant_id,
+                'warehouse_id' => $locked->warehouse_id,
+                'actor_user_id' => $context->user()->getKey(),
+                'subject_type' => 'opname',
+                'subject_id' => $locked->getKey(),
+                'event_type' => 'counts_submitted',
+                'reason' => $locked->reason,
+                'metadata' => ['item_count' => count($counts)],
+            ]);
 
             return $locked->load(['items.product.unit', 'warehouse']);
         }, 3);

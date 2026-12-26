@@ -34,6 +34,7 @@ class StoreProductRequest extends FormRequest
             'inventory_unit_id' => ['required', 'integer', Rule::exists('inventory_units', 'id')->where('tenant_id', $tenantId)->where('status', 'active')],
             'purchase_price_idr' => ['required', 'integer', 'min:0'],
             'selling_price_idr' => ['required', 'integer', 'min:0'],
+            'tax_rate_basis_points' => ['sometimes', 'integer', 'min:0', 'max:10000'],
         ];
     }
 }

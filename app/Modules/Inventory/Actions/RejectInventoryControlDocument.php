@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Actions;
 
 use App\Core\Tenancy\TenantContext;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Modules\Inventory\Services\WarehouseAccess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -40,6 +41,15 @@ class RejectInventoryControlDocument
                 'rejection_reason' => $reason,
                 'rejected_at' => now(),
             ])->save();
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $locked->tenant_id,
+                'warehouse_id' => $locked->warehouse_id,
+                'actor_user_id' => $context->user()->getKey(),
+                'subject_type' => $locked->type,
+                'subject_id' => $locked->getKey(),
+                'event_type' => 'rejected',
+                'reason' => $reason,
+            ]);
 
             return $locked;
         }, 3);

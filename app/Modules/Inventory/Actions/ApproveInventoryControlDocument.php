@@ -5,6 +5,7 @@ namespace App\Modules\Inventory\Actions;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
 use App\Models\Modules\Inventory\Models\InventoryMovement;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Modules\Inventory\Enums\StockDocumentType;
 use App\Modules\Inventory\Services\InventoryQuantity;
 use App\Modules\Inventory\Services\WarehouseAccess;
@@ -126,6 +127,16 @@ class ApproveInventoryControlDocument
                 'approved_at' => now(),
                 'posted_at' => now(),
             ])->save();
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $locked->tenant_id,
+                'warehouse_id' => $locked->warehouse_id,
+                'actor_user_id' => $actor->getKey(),
+                'subject_type' => $locked->type,
+                'subject_id' => $locked->getKey(),
+                'event_type' => 'approved_and_posted',
+                'reason' => $locked->reason,
+                'metadata' => ['movement_count' => count($quantitiesByDirection['in']) + count($quantitiesByDirection['out'])],
+            ]);
 
             return $locked->load(['items.product', 'warehouse']);
         }, 3);

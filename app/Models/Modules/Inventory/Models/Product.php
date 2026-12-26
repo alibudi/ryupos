@@ -10,14 +10,18 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['tenant_id', 'product_category_id', 'inventory_unit_id', 'name', 'sku', 'barcode', 'purchase_price_idr', 'selling_price_idr', 'status'])]
+#[Fillable(['tenant_id', 'product_category_id', 'inventory_unit_id', 'name', 'sku', 'barcode', 'purchase_price_idr', 'selling_price_idr', 'tax_rate_basis_points', 'status'])]
 class Product extends Model
 {
     use BelongsToTenant, HasFactory;
 
     protected function casts(): array
     {
-        return ['purchase_price_idr' => 'integer', 'selling_price_idr' => 'integer'];
+        return [
+            'purchase_price_idr' => 'integer',
+            'selling_price_idr' => 'integer',
+            'tax_rate_basis_points' => 'integer',
+        ];
     }
 
     /** @return BelongsTo<Tenant, $this> */

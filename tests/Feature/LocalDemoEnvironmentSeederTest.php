@@ -32,6 +32,8 @@ test('local demo seeder creates platform and tenant users with scoped inventory 
         ->and(User::query()->count())->toBe(4)
         ->and(TenantMembership::query()->where('tenant_id', $tenant->getKey())->count())->toBe(4)
         ->and(DB::table('warehouse_user_assignments')->where('tenant_id', $tenant->getKey())->count())->toBe(4)
+        ->and(DB::table('pos_registers')->where('tenant_id', $tenant->getKey())->count())->toBe(1)
+        ->and(DB::table('permissions')->where('code', 'pos.checkout')->where('scope', 'branch')->exists())->toBeTrue()
         ->and(DB::table('products')->where('tenant_id', $tenant->getKey())->count())->toBe(8)
         ->and(DB::table('stock_documents')->where('tenant_id', $tenant->getKey())->count())->toBe(3);
 });

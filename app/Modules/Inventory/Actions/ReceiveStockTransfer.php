@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Actions;
 
 use App\Core\Tenancy\TenantContext;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\StockTransfer;
 use App\Modules\Inventory\Enums\StockDocumentType;
 use App\Modules\Inventory\Services\WarehouseAccess;
@@ -42,6 +43,16 @@ class ReceiveStockTransfer
                 'received_by_user_id' => $context->user()->getKey(),
                 'received_at' => now(),
             ])->save();
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $locked->tenant_id,
+                'warehouse_id' => $locked->destination_warehouse_id,
+                'actor_user_id' => $context->user()->getKey(),
+                'subject_type' => 'transfer',
+                'subject_id' => $locked->getKey(),
+                'event_type' => 'received',
+                'reason' => $locked->reason,
+                'metadata' => ['source_warehouse_id' => $locked->source_warehouse_id],
+            ]);
 
             return $locked;
         }, 3);

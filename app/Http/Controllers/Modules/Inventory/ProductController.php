@@ -38,6 +38,7 @@ class ProductController extends Controller
             'barcode' => ! isset($data['barcode']) || trim($data['barcode']) === '' ? null : trim($data['barcode']),
             'purchase_price_idr' => $data['purchase_price_idr'],
             'selling_price_idr' => $data['selling_price_idr'],
+            'tax_rate_basis_points' => $data['tax_rate_basis_points'] ?? 0,
             'status' => 'active',
         ]);
 
@@ -55,6 +56,7 @@ class ProductController extends Controller
             'barcode' => ! isset($data['barcode']) || trim($data['barcode']) === '' ? null : trim($data['barcode']),
             'purchase_price_idr' => $data['purchase_price_idr'],
             'selling_price_idr' => $data['selling_price_idr'],
+            'tax_rate_basis_points' => $data['tax_rate_basis_points'] ?? $product->tax_rate_basis_points,
         ])->save();
 
         return back()->with('success', 'Produk berhasil diperbarui.');

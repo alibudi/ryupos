@@ -14,6 +14,7 @@ use App\Models\Modules\Inventory\Models\Warehouse;
 use App\Models\Modules\Inventory\Models\WarehouseUserAssignment;
 use App\Models\Modules\Platform\Models\PlatformAdministrator;
 use App\Models\Modules\Platform\Models\PlatformAuditEvent;
+use App\Models\Modules\PointOfSales\Models\PosRegister;
 use App\Models\User;
 use App\Modules\Inventory\Actions\SeedInventoryDemoData;
 use Illuminate\Database\Seeder;
@@ -64,12 +65,35 @@ class LocalDemoEnvironmentSeeder extends Seeder
             $tenant = $result['tenant'];
             $branch = $result['branch'];
             $warehouse = $result['warehouse'];
+            $this->ensurePosPermissions();
+            $context = app(TenantContext::class);
+            $ownerMembership = TenantMembership::query()->where('tenant_id', $tenant->getKey())
+                ->where('user_id', $administrator->getKey())->firstOrFail();
+            $context->resolveTenant($tenant, $ownerMembership, $administrator);
+            $context->resolveBranch($branch);
+            try {
+                PosRegister::query()->firstOrCreate([
+                    'tenant_id' => $tenant->getKey(),
+                    'branch_id' => $branch->getKey(),
+                    'code' => 'KASIR-01',
+                ], [
+                    'warehouse_id' => $warehouse->getKey(),
+                    'name' => 'Kasir Utama',
+                    'status' => 'active',
+                ]);
+            } finally {
+                $context->clear();
+            }
+            $this->assignTenantRole($tenant, $branch, $warehouse, $administrator, 'owner', [
+                'pos.read', 'pos.registers.manage', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
+                'pos.discounts.apply', 'pos.returns.manage', 'pos.cash.movements.manage', 'pos.reports.read',
+            ]);
             $ownerRole = TenantRole::query()
                 ->where('tenant_id', $tenant->getKey())
                 ->where('scope', 'tenant')
                 ->where('slug', 'demo-owner')
                 ->firstOrFail();
-            foreach (['inventory.adjustments.submit', 'inventory.adjustments.approve', 'inventory.opnames.submit', 'inventory.opnames.approve', 'inventory.transfers.manage', 'inventory.reports.export'] as $permissionCode) {
+            foreach (['inventory.adjustments.submit', 'inventory.adjustments.approve', 'inventory.opnames.submit', 'inventory.opnames.approve', 'inventory.transfers.manage', 'inventory.reports.export', 'inventory.dashboard.multi_outlet'] as $permissionCode) {
                 $permission = Permission::query()->where('code', $permissionCode)->firstOrFail();
                 $ownerRole->permissions()->syncWithoutDetaching([$permission->getKey() => [
                     'tenant_id' => $tenant->getKey(),
@@ -78,6 +102,8 @@ class LocalDemoEnvironmentSeeder extends Seeder
             }
 
             $this->assignTenantRole($tenant, $branch, $warehouse, $manager, 'manager', [
+                'pos.read', 'pos.registers.manage', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
+                'pos.discounts.apply', 'pos.returns.manage', 'pos.cash.movements.manage', 'pos.reports.read',
                 'inventory.read',
                 'inventory.products.manage',
                 'inventory.warehouses.manage',
@@ -88,6 +114,7 @@ class LocalDemoEnvironmentSeeder extends Seeder
                 'inventory.opnames.approve',
                 'inventory.transfers.manage',
                 'inventory.reports.export',
+                'inventory.dashboard.multi_outlet',
             ]);
             $this->assignTenantRole($tenant, $branch, $warehouse, $warehouseStaff, 'warehouse-staff', [
                 'inventory.read',
@@ -97,6 +124,7 @@ class LocalDemoEnvironmentSeeder extends Seeder
             ]);
             $this->assignTenantRole($tenant, $branch, $warehouse, $cashier, 'cashier-read-only', [
                 'inventory.read',
+                'pos.read', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
             ]);
         });
     }
@@ -138,6 +166,7 @@ class LocalDemoEnvironmentSeeder extends Seeder
             'inventory.opnames.approve' => 'Approve stock opname counts',
             'inventory.transfers.manage' => 'Manage inventory transfers',
             'inventory.reports.export' => 'Export inventory reports',
+            'inventory.dashboard.multi_outlet' => 'View inventory across tenant outlets',
         ];
 
         foreach ($permissions as $code => $name) {
@@ -145,6 +174,27 @@ class LocalDemoEnvironmentSeeder extends Seeder
                 'scope' => 'tenant',
                 'name' => $name,
                 'module' => 'inventory',
+            ]);
+        }
+    }
+
+    private function ensurePosPermissions(): void
+    {
+        foreach ([
+            'pos.read' => 'View POS and sales',
+            'pos.registers.manage' => 'Manage POS registers',
+            'pos.shifts.open' => 'Open POS shifts',
+            'pos.checkout' => 'Complete POS checkout',
+            'pos.discounts.apply' => 'Apply sale discounts',
+            'pos.returns.manage' => 'Manage POS returns',
+            'pos.shifts.close' => 'Close POS shifts',
+            'pos.cash.movements.manage' => 'Manage POS cash movements',
+            'pos.reports.read' => 'View POS reports',
+        ] as $code => $name) {
+            Permission::query()->firstOrCreate(['code' => $code], [
+                'scope' => 'branch',
+                'name' => $name,
+                'module' => 'point_of_sales',
             ]);
         }
     }
@@ -182,10 +232,12 @@ class LocalDemoEnvironmentSeeder extends Seeder
 
         foreach ($permissionCodes as $permissionCode) {
             $permission = Permission::query()->where('code', $permissionCode)->firstOrFail();
-            $role->permissions()->syncWithoutDetaching([$permission->getKey() => [
-                'tenant_id' => $tenant->getKey(),
-                'role_scope' => 'tenant',
-            ]]);
+            if ($permission->scope === 'tenant') {
+                $role->permissions()->syncWithoutDetaching([$permission->getKey() => [
+                    'tenant_id' => $tenant->getKey(),
+                    'role_scope' => 'tenant',
+                ]]);
+            }
         }
 
         TenantRoleAssignment::query()->firstOrCreate([
@@ -205,6 +257,16 @@ class LocalDemoEnvironmentSeeder extends Seeder
             'description' => 'Local demo branch access.',
             'is_system' => true,
         ]);
+
+        foreach ($permissionCodes as $permissionCode) {
+            $permission = Permission::query()->where('code', $permissionCode)->firstOrFail();
+            if ($permission->scope === 'branch') {
+                $branchRole->permissions()->syncWithoutDetaching([$permission->getKey() => [
+                    'tenant_id' => $tenant->getKey(),
+                    'role_scope' => 'branch',
+                ]]);
+            }
+        }
 
         BranchRoleAssignment::query()->firstOrCreate([
             'tenant_id' => $tenant->getKey(),

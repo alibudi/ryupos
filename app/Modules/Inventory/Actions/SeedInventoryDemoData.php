@@ -100,8 +100,8 @@ class SeedInventoryDemoData
                 'description' => 'Local-only demo entitlement snapshot.',
                 'monthly_price_idr' => 0,
                 'yearly_price_idr' => 0,
-                'module_codes' => ['inventory'],
-                'entitlements' => ['inventory.basic' => true],
+                'module_codes' => ['inventory', 'point_of_sales'],
+                'entitlements' => ['inventory.basic' => true, 'inventory.transfers' => true, 'inventory.multi_outlet_dashboard' => true, 'point_of_sales.checkout' => true],
                 'limits' => ['inventory.warehouses_limit' => 1],
                 'trial_days' => 0,
                 'sort_order' => 999,
@@ -121,14 +121,14 @@ class SeedInventoryDemoData
                     'currency' => 'IDR',
                     'plan_snapshot' => [
                         'plan_version_id' => $planVersion->getKey(),
-                        'module_codes' => ['inventory'],
-                        'entitlements' => ['inventory.basic' => true],
+                        'module_codes' => ['inventory', 'point_of_sales'],
+                        'entitlements' => ['inventory.basic' => true, 'inventory.transfers' => true, 'inventory.multi_outlet_dashboard' => true, 'point_of_sales.checkout' => true],
                         'limits' => ['inventory.warehouses_limit' => 1],
                     ],
                     'current_period_started_at' => now(),
                     'current_period_ends_at' => now()->addYears(10),
                 ]);
-            } elseif ($subscription->status->value !== 'active' || ! $subscription->plan_snapshot['entitlements']['inventory.basic']) {
+            } elseif ($subscription->status->value !== 'active' || ! ($subscription->plan_snapshot['entitlements']['inventory.basic'] ?? false)) {
                 throw ValidationException::withMessages(['subscription' => 'The existing demo tenant has a non-demo subscription; it was left unchanged.']);
             }
 

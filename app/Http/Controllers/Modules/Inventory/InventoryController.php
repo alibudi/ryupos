@@ -13,8 +13,10 @@ use App\Models\Modules\Inventory\Models\OutletWarehouse;
 use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\ProductCategory;
 use App\Models\Modules\Inventory\Models\WarehouseUserAssignment;
+use App\Models\Modules\Subscription\Models\Subscription;
 use App\Modules\Inventory\Services\InventoryQuantity;
 use App\Modules\Inventory\Services\WarehouseAccess;
+use App\Modules\Subscription\Services\EffectiveSubscriptionAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -37,6 +39,7 @@ class InventoryController extends Controller
             ->whereIn('warehouse_id', $accessibleWarehouseIds)
             ->get();
         $warehouseIds = $mappings->pluck('warehouse_id')->all();
+        $subscription = Subscription::query()->where('tenant_id', $tenant->getKey())->latest('id')->first();
         $search = trim((string) $request->query('search', ''));
         $filters = Validator::make($request->query(), [
             'warehouse_id' => ['nullable', 'integer'],
@@ -63,6 +66,7 @@ class InventoryController extends Controller
                 'decimalPlaces' => $product->unit->decimal_places,
                 'purchasePriceIdr' => $product->purchase_price_idr,
                 'sellingPriceIdr' => $product->selling_price_idr,
+                'taxRateBasisPoints' => $product->tax_rate_basis_points,
                 'stockQuantity' => $product->stock_quantity ?? '0.000',
                 'status' => $product->status,
             ]);
@@ -138,6 +142,19 @@ class InventoryController extends Controller
         return Inertia::render('inventory/Index', [
             'tenant' => ['slug' => $tenant->slug, 'name' => $tenant->name],
             'branch' => ['slug' => $branch->slug, 'name' => $branch->name],
+            'navigation' => [
+                'controls' => $context->allowsPermission('inventory.adjustments.submit')
+                    || $context->allowsPermission('inventory.adjustments.approve')
+                    || $context->allowsPermission('inventory.opnames.submit')
+                    || $context->allowsPermission('inventory.opnames.approve'),
+                'reports' => $context->allowsPermission('inventory.read'),
+                'transfers' => $context->allowsPermission('inventory.transfers.manage')
+                    && $subscription !== null
+                    && app(EffectiveSubscriptionAccess::class)->hasFeature($subscription, 'inventory.transfers'),
+                'multiOutletDashboard' => $context->allowsPermission('inventory.dashboard.multi_outlet')
+                    && $subscription !== null
+                    && app(EffectiveSubscriptionAccess::class)->hasFeature($subscription, 'inventory.multi_outlet_dashboard'),
+            ],
             'search' => $search,
             'filters' => [
                 'warehouseId' => isset($filters['warehouse_id']) ? (int) $filters['warehouse_id'] : null,

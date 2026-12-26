@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Actions;
 
 use App\Core\Tenancy\TenantContext;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\StockTransfer;
 use App\Modules\Inventory\Services\WarehouseAccess;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,15 @@ class RejectStockTransfer
                 'rejection_reason' => $reason,
                 'rejected_at' => now(),
             ])->save();
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $locked->tenant_id,
+                'warehouse_id' => $locked->source_warehouse_id,
+                'actor_user_id' => $context->user()->getKey(),
+                'subject_type' => 'transfer',
+                'subject_id' => $locked->getKey(),
+                'event_type' => 'rejected',
+                'reason' => $reason,
+            ]);
 
             return $locked;
         }, 3);

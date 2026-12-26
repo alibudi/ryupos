@@ -3,6 +3,7 @@
 use App\Core\Tenancy\TenantContext;
 use App\Http\Controllers\Modules\Inventory\InventoryControlController;
 use App\Http\Controllers\Modules\Inventory\InventoryController;
+use App\Http\Controllers\Modules\Inventory\InventoryDashboardController;
 use App\Http\Controllers\Modules\Inventory\InventoryReportController;
 use App\Http\Controllers\Modules\Inventory\InventoryThresholdController;
 use App\Http\Controllers\Modules\Inventory\ProductController;
@@ -17,6 +18,11 @@ use App\Http\Controllers\Modules\Platform\DashboardController;
 use App\Http\Controllers\Modules\Platform\LandingPageController;
 use App\Http\Controllers\Modules\Platform\PlanController;
 use App\Http\Controllers\Modules\Platform\TenantController;
+use App\Http\Controllers\Modules\PointOfSales\PosCashMovementController;
+use App\Http\Controllers\Modules\PointOfSales\PosController;
+use App\Http\Controllers\Modules\PointOfSales\PosReportController;
+use App\Http\Controllers\Modules\PointOfSales\PosShiftController;
+use App\Http\Controllers\Modules\PointOfSales\SaleReturnController;
 use App\Http\Controllers\Modules\Subscription\InvoiceController;
 use App\Http\Controllers\Modules\Subscription\PaymentWebhookController;
 use App\Http\Controllers\Modules\Subscription\SubscriptionController;
@@ -132,6 +138,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('billing/trial', [SubscriptionController::class, 'startTrial'])->name('billing.trial');
             Route::post('billing/cancel', [SubscriptionController::class, 'cancel'])->name('billing.cancel');
             Route::get('billing/invoices/{invoiceNumber}', [InvoiceController::class, 'show'])->name('billing.invoices.show');
+            Route::get('inventory/dashboard', [InventoryDashboardController::class, 'tenant'])->name('inventory.dashboard');
 
             Route::prefix('branches/{branch}')
                 ->name('branches.')
@@ -177,6 +184,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
                         Route::get('inventory/reports/export', [InventoryReportController::class, 'export'])
                             ->middleware('subscription.entitlement:inventory.basic,export')
                             ->name('inventory.reports.export');
+                        Route::get('inventory/reports/balances/export', [InventoryReportController::class, 'exportBalances'])
+                            ->middleware('subscription.entitlement:inventory.basic,export')
+                            ->name('inventory.reports.balances.export');
                     });
                     Route::middleware('subscription.entitlement:inventory.transfers')->group(function (): void {
                         Route::get('inventory/transfers', [StockTransferController::class, 'index'])->name('inventory.transfers.index');
@@ -184,6 +194,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
                         Route::post('inventory/transfers/{transfer}/dispatch', [StockTransferController::class, 'dispatch'])->name('inventory.transfers.dispatch');
                         Route::post('inventory/transfers/{transfer}/receive', [StockTransferController::class, 'receive'])->name('inventory.transfers.receive');
                         Route::post('inventory/transfers/{transfer}/reject', [StockTransferController::class, 'reject'])->name('inventory.transfers.reject');
+                    });
+                    Route::middleware('subscription.entitlement:point_of_sales.checkout')->prefix('pos')->name('pos.')->group(function (): void {
+                        Route::get('/', [PosController::class, 'index'])->name('index');
+                        Route::post('registers', [PosController::class, 'storeRegister'])->name('registers.store');
+                        Route::post('shifts', [PosController::class, 'openShift'])->name('shifts.open');
+                        Route::get('shifts', [PosShiftController::class, 'index'])->name('shifts.index');
+                        Route::post('shifts/{shift}/close', [PosShiftController::class, 'close'])->whereNumber('shift')->name('shifts.close');
+                        Route::post('cash-movements', [PosCashMovementController::class, 'store'])->name('cash_movements.store');
+                        Route::post('checkout', [PosController::class, 'checkout'])->name('checkout');
+                        Route::get('sales', [PosController::class, 'sales'])->name('sales.index');
+                        Route::get('sales/{sale}', [PosController::class, 'show'])->whereNumber('sale')->name('sales.show');
+                        Route::post('sales/{sale}/returns', [SaleReturnController::class, 'store'])->whereNumber('sale')->name('sales.returns.store');
+                        Route::get('reports', [PosReportController::class, 'index'])->name('reports.index');
+                        Route::get('reports/export', [PosReportController::class, 'export'])->name('reports.export');
                     });
                 });
         });

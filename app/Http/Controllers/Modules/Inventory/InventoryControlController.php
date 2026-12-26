@@ -9,6 +9,7 @@ use App\Http\Requests\Modules\Inventory\StartStockOpnameRequest;
 use App\Http\Requests\Modules\Inventory\StoreInventoryAdjustmentRequest;
 use App\Http\Requests\Modules\Inventory\SubmitStockOpnameCountsRequest;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\Warehouse;
 use App\Modules\Inventory\Actions\ApproveInventoryControlDocument;
@@ -18,6 +19,7 @@ use App\Modules\Inventory\Actions\SubmitInventoryAdjustment;
 use App\Modules\Inventory\Actions\SubmitStockOpnameCounts;
 use App\Modules\Inventory\Services\WarehouseAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -30,6 +32,11 @@ class InventoryControlController extends Controller
         $branch = $context->branch();
         abort_if($branch === null, 404);
         $warehouseIds = $warehouseAccess->idsForBranch($context, $branch);
+        $documents = InventoryControlDocument::query()
+            ->whereIn('warehouse_id', $warehouseIds)
+            ->latest('id')
+            ->limit(100)
+            ->get();
 
         return Inertia::render('inventory/Controls/Index', [
             'tenant' => ['slug' => $context->tenant()->slug],
@@ -42,12 +49,8 @@ class InventoryControlController extends Controller
                 'submitOpnames' => $context->allowsPermission('inventory.opnames.submit'),
                 'approveOpnames' => $context->allowsPermission('inventory.opnames.approve'),
             ],
-            'documents' => InventoryControlDocument::query()
+            'documents' => $documents
                 ->with(['warehouse:id,name', 'creator:id,name', 'items.product:id,name,sku'])
-                ->whereIn('warehouse_id', $warehouseIds)
-                ->latest('id')
-                ->limit(100)
-                ->get()
                 ->map(fn (InventoryControlDocument $document): array => [
                     'id' => $document->getKey(),
                     'number' => $document->document_number,
@@ -65,6 +68,18 @@ class InventoryControlController extends Controller
                         'adjustmentQuantity' => $item->adjustment_quantity,
                     ]),
                     'submittedByUserId' => $document->submitted_by_user_id,
+                    'events' => InventoryWorkflowEvent::query()
+                        ->with('actor:id,name')
+                        ->where('subject_type', $document->type)
+                        ->where('subject_id', $document->getKey())
+                        ->orderBy('id')
+                        ->get()
+                        ->map(fn (InventoryWorkflowEvent $event): array => [
+                            'type' => $event->event_type,
+                            'actor' => $event->actor->name,
+                            'reason' => $event->reason,
+                            'createdAt' => $event->created_at?->toDateTimeString(),
+                        ]),
                 ]),
         ]);
     }
@@ -92,22 +107,25 @@ class InventoryControlController extends Controller
         return back()->with('success', 'Snapshot opname '.$document->document_number.' berhasil dibuat.');
     }
 
-    public function submitOpname(SubmitStockOpnameCountsRequest $request, TenantContext $context, InventoryControlDocument $document, SubmitStockOpnameCounts $submit): RedirectResponse
+    public function submitOpname(SubmitStockOpnameCountsRequest $request, TenantContext $context, SubmitStockOpnameCounts $submit): RedirectResponse
     {
+        $document = InventoryControlDocument::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('document'));
         $submit->handle($context, $document, $request->validated('items'));
 
         return back()->with('success', 'Hasil hitung opname diajukan untuk persetujuan.');
     }
 
-    public function approve(TenantContext $context, InventoryControlDocument $document, ApproveInventoryControlDocument $approve): RedirectResponse
+    public function approve(Request $request, TenantContext $context, ApproveInventoryControlDocument $approve): RedirectResponse
     {
+        $document = InventoryControlDocument::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('document'));
         $approve->handle($context, $document);
 
         return back()->with('success', 'Dokumen disetujui dan adjustment stok sudah diposting.');
     }
 
-    public function reject(RejectInventoryControlDocumentRequest $request, TenantContext $context, InventoryControlDocument $document, RejectInventoryControlDocument $reject): RedirectResponse
+    public function reject(RejectInventoryControlDocumentRequest $request, TenantContext $context, RejectInventoryControlDocument $reject): RedirectResponse
     {
+        $document = InventoryControlDocument::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('document'));
         $reject->handle($context, $document, $request->validated('reason'));
 
         return back()->with('success', 'Dokumen ditolak.');

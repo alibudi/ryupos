@@ -26,13 +26,15 @@ Record new decisions with ID, date, owner approval, alternatives, rationale, imp
 | DEC-020 | Invoice reminders are queued around 15 days before the due date. Renewal invoice due date is the next period start; reminder delivery is tracked once per invoice and scheduled daily at 09:00 Asia/Jakarta. | Owner direction, 2026-12-25; implementation added, queue worker and mail transport delivery remain environment-dependent. |
 | DEC-021 | Platform administrator login continues to use the starter kit's email-based authentication and verified email requirement. | Owner selected `alibudi068@gmail.com`. The local/testing-only demo seeder can create and verify this demo identity using an environment-provided password; it has not been run against `ryupos`. |
 | DEC-022 | Phase 4 Inventory Core uses the existing modular conventions: `app/Models/Modules/Inventory/Models`, `app/Modules/Inventory/{Actions,Services,Enums}`, `app/Http/{Controllers,Requests}/Modules/Inventory`, additive migrations, and `resources/js/pages/inventory`. | Owner approved this structure on 2026-12-25 before implementation. |
+| DEC-023 | POS prices are exclusive of tax. Each product has an integer basis-point tax rate, defaults to 0%, and may be configured by an authorized owner. Fixed-amount discounts apply per sale item and require owner/manager permission. Tax is calculated on the discounted line amount, rounded half-up to whole IDR, and the applied rate and amounts are snapshotted. | Owner decisions on 2026-12-26; implemented and covered by checkout tests. |
+| DEC-024 | A POS return refunds through the sale's original payment method. Cash refunds reduce the active register shift's expected cash and create a cash movement. Non-cash refunds require manual confirmation and a refund reference, and do not change shift cash. Return amounts reverse the original per-item subtotal, discount and tax proportionally, with the final returned quantity receiving any rounding remainder. | Owner decision on 2026-12-26; implemented and covered by return/report tests. |
 
 ## Open decisions
 - Brand/domain, Midtrans sandbox credentials and live merchant readiness, runtime/package compatibility.
 - Platform account identity is email-based. `alibudi068@gmail.com` is the owner-selected address; only the guarded local demo seeder can create this identity for demo use, and no password is stored in source.
 - Stable permission catalog, cross-branch permission semantics, last-owner rule and membership/tenant lifecycle transitions remain open. Path routes and multi-role union semantics are approved.
 - Production host, storage, Redis/worker and backup/restore RPO/RTO.
-- Display tax rules/rounding, discounts and refund policy, receipt format.
+- Final receipt format beyond the current browser-printable POS receipt.
 - Trial duration, grace, yearly price, retention, support access and tenant closure policy.
 - Final plan pricing/limits, operational metrics, pilot load targets and scope of Should items.
 - Apply the owner-approved targets `app/Core/{Tenancy,Organization,Authorization,Support}`, `app/Modules/{Platform,Subscription,Inventory,PointOfSales}`, and `resources/js/modules/{platform,subscription,inventory,point-of-sales}` incrementally; no empty directories or implementations are implied.

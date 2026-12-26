@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Actions;
 
 use App\Core\Tenancy\TenantContext;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\StockTransfer;
 use App\Models\Modules\Inventory\Models\StockTransferItem;
@@ -110,6 +111,16 @@ class SubmitStockTransfer
                     'quantity' => $item['quantity'],
                 ]);
             }
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $tenant->getKey(),
+                'warehouse_id' => $source->getKey(),
+                'actor_user_id' => $actor->getKey(),
+                'subject_type' => 'transfer',
+                'subject_id' => $transfer->getKey(),
+                'event_type' => 'submitted',
+                'reason' => $reason,
+                'metadata' => ['destination_warehouse_id' => $destination->getKey(), 'items' => $normalizedItems],
+            ]);
 
             return $transfer->load(['items.product', 'sourceWarehouse', 'destinationWarehouse']);
         }, 3);

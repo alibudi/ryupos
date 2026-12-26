@@ -10,6 +10,8 @@ Paket dokumentasi untuk **Laravel Starter Kit Vue + Inertia**. Berisi spesifikas
 5. Salin **Prompt 01** dari [docs/development/CODEX_PROMPTS.md](docs/development/CODEX_PROMPTS.md). Review hasil audit & rencana sebelum menyetujui implementasi.
 6. Kerjakan satu fase atau subtask pada satu waktu. Review, tes, dan commit sebelum fase berikutnya.
 
+Untuk menjalankan aplikasi dan akun demo local, ikuti [README.md](README.md).
+
 ## Peta dokumen
 - [AGENTS.md](AGENTS.md): instruksi kerja permanen untuk coding agent.
 - [ERP_DEVELOPMENT_MASTER.md](docs/ERP_DEVELOPMENT_MASTER.md): sumber ringkas keputusan produk/teknologi.

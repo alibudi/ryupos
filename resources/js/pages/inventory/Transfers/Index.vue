@@ -3,11 +3,13 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import { store, dispatch, receive, reject } from '@/routes/tenant/branches/inventory/transfers';
 
 interface Warehouse { id: number; name: string }
+interface Product { id: number; name: string; sku: string }
 interface TransferItem { product: string; sku: string; quantity: string }
-interface Transfer { id: number; number: string; status: string; source: string; destination: string; reason: string; rejectionReason: string | null; items: TransferItem[] }
+interface WorkflowEvent { type: string; actor: string; reason: string | null; createdAt: string | null }
+interface Transfer { id: number; number: string; status: string; source: string; destination: string; reason: string; rejectionReason: string | null; items: TransferItem[]; events: WorkflowEvent[] }
 
-const props = defineProps<{ tenant: { slug: string }; branch: { slug: string }; warehouses: Warehouse[]; transfers: Transfer[]; canManageTransfers: boolean }>();
-const form = useForm({ source_warehouse_id: '', destination_warehouse_id: '', product_id: '', quantity: '1', reason: '', reference: '', idempotency_key: crypto.randomUUID() });
+const props = defineProps<{ tenant: { slug: string }; branch: { slug: string }; warehouses: Warehouse[]; products: Product[]; transfers: Transfer[]; canManageTransfers: boolean }>();
+const form = useForm({ source_warehouse_id: '', destination_warehouse_id: '', product_id: '', quantity: '1', reason: '', reference: '', idempotency_key: crypto.randomUUID(), items: [] as Array<{ product_id: number; quantity: string }> });
 const args = { tenant: props.tenant.slug, branch: props.branch.slug };
 
 function submit(): void {
@@ -37,7 +39,7 @@ function rejectTransfer(transfer: Transfer): void {
             <h2 class="font-semibold md:col-span-2">Ajukan transfer</h2>
             <label class="space-y-1 text-sm">Gudang sumber<select v-model="form.source_warehouse_id" required class="w-full rounded-md border bg-background px-3 py-2"><option value="">Pilih gudang</option><option v-for="warehouse in warehouses" :key="warehouse.id" :value="String(warehouse.id)">{{ warehouse.name }}</option></select></label>
             <label class="space-y-1 text-sm">Gudang tujuan<select v-model="form.destination_warehouse_id" required class="w-full rounded-md border bg-background px-3 py-2"><option value="">Pilih gudang</option><option v-for="warehouse in warehouses" :key="warehouse.id" :value="String(warehouse.id)" :disabled="form.source_warehouse_id === String(warehouse.id)">{{ warehouse.name }}</option></select></label>
-            <label class="space-y-1 text-sm">Produk ID<input v-model="form.product_id" required type="number" min="1" inputmode="numeric" class="w-full rounded-md border bg-background px-3 py-2" /></label>
+            <label class="space-y-1 text-sm">Produk<select v-model="form.product_id" required class="w-full rounded-md border bg-background px-3 py-2"><option value="">Pilih produk</option><option v-for="product in products" :key="product.id" :value="String(product.id)">{{ product.name }} · {{ product.sku }}</option></select></label>
             <label class="space-y-1 text-sm">Jumlah<input v-model="form.quantity" required inputmode="decimal" class="w-full rounded-md border bg-background px-3 py-2" /></label>
             <label class="space-y-1 text-sm md:col-span-2">Alasan<input v-model="form.reason" required maxlength="255" class="w-full rounded-md border bg-background px-3 py-2" /></label>
             <label class="space-y-1 text-sm md:col-span-2">Referensi<input v-model="form.reference" maxlength="120" class="w-full rounded-md border bg-background px-3 py-2" /></label>
@@ -50,6 +52,7 @@ function rejectTransfer(transfer: Transfer): void {
             <article v-for="transfer in transfers" :key="transfer.id" class="space-y-3 rounded-xl border p-4">
                 <div class="flex flex-wrap items-center justify-between gap-3"><div><h3 class="font-medium">{{ transfer.number }} · {{ transfer.source }} → {{ transfer.destination }}</h3><p class="text-sm text-muted-foreground">{{ transfer.reason }}</p></div><span class="rounded-full border px-2 py-1 text-xs">{{ transfer.status }}</span></div>
                 <ul class="text-sm"><li v-for="item in transfer.items" :key="item.sku">{{ item.product }} · {{ item.sku }} · {{ item.quantity }}</li></ul>
+                <ol v-if="transfer.events.length" class="space-y-1 border-l pl-3 text-xs text-muted-foreground"><li v-for="(event, index) in transfer.events" :key="`${transfer.id}-${index}`">{{ event.type }} · {{ event.actor }} · {{ event.createdAt }}<span v-if="event.reason"> · {{ event.reason }}</span></li></ol>
                 <p v-if="transfer.rejectionReason" class="text-sm text-destructive">Ditolak: {{ transfer.rejectionReason }}</p>
                 <div v-if="canManageTransfers" class="flex flex-wrap gap-2">
                     <button v-if="transfer.status === 'submitted'" type="button" class="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" @click="dispatchTransfer(transfer)">Setujui & dispatch</button>

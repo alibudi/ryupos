@@ -1,8 +1,17 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { BookOpen, FolderGit2, LayoutGrid } from '@lucide/vue';
+import {
+    Boxes,
+    Building2,
+    ClipboardList,
+    CreditCard,
+    FileSearch,
+    LayoutGrid,
+    PanelsTopLeft,
+    Store,
+} from '@lucide/vue';
+import { usePage } from '@inertiajs/vue3';
 import AppLogo from '@/components/AppLogo.vue';
-import NavFooter from '@/components/NavFooter.vue';
 import NavMain from '@/components/NavMain.vue';
 import NavUser from '@/components/NavUser.vue';
 import {
@@ -15,28 +24,32 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
-import type { NavItem } from '@/types';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: 'Dashboard',
-        href: dashboard(),
-        icon: LayoutGrid,
-    },
-];
-
-const footerNavItems: NavItem[] = [
-    {
-        title: 'Repository',
-        href: 'https://github.com/laravel/vue-starter-kit',
-        icon: FolderGit2,
-    },
-    {
-        title: 'Documentation',
-        href: 'https://laravel.com/docs/starter-kits#vue',
-        icon: BookOpen,
-    },
-];
+const page = usePage<{
+    navigation: {
+        contextLabel: string;
+        contextName: string;
+        groups: {
+            title: string;
+            items: { title: string; href: string; iconKey: string }[];
+        }[];
+    };
+}>();
+const icons = {
+    dashboard: LayoutGrid,
+    tenants: Building2,
+    catalog: Boxes,
+    plans: CreditCard,
+    billing: CreditCard,
+    landing: PanelsTopLeft,
+    audit: FileSearch,
+    inventory: Boxes,
+    pos: Store,
+    sales: ClipboardList,
+    shifts: ClipboardList,
+    reports: PanelsTopLeft,
+};
+const homeHref = page.props.navigation.groups[0]?.items[0]?.href ?? dashboard();
 </script>
 
 <template>
@@ -45,7 +58,7 @@ const footerNavItems: NavItem[] = [
             <SidebarMenu>
                 <SidebarMenuItem>
                     <SidebarMenuButton size="lg" as-child>
-                        <Link :href="dashboard()">
+                        <Link :href="homeHref">
                             <AppLogo />
                         </Link>
                     </SidebarMenuButton>
@@ -54,11 +67,33 @@ const footerNavItems: NavItem[] = [
         </SidebarHeader>
 
         <SidebarContent>
-            <NavMain :items="mainNavItems" />
+            <div class="px-4 pt-1 pb-2">
+                <p
+                    class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+                >
+                    {{ page.props.navigation.contextLabel }}
+                </p>
+                <p
+                    class="truncate text-sm font-medium"
+                    :title="page.props.navigation.contextName"
+                >
+                    {{ page.props.navigation.contextName }}
+                </p>
+            </div>
+            <NavMain
+                v-for="group in page.props.navigation.groups"
+                :key="group.title"
+                :title="group.title"
+                :items="
+                    group.items.map((item) => ({
+                        ...item,
+                        icon: icons[item.iconKey as keyof typeof icons],
+                    }))
+                "
+            />
         </SidebarContent>
 
         <SidebarFooter>
-            <NavFooter :items="footerNavItems" />
             <NavUser />
         </SidebarFooter>
     </Sidebar>

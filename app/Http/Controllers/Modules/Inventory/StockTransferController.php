@@ -6,6 +6,8 @@ use App\Core\Tenancy\TenantContext;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Modules\Inventory\RejectStockTransferRequest;
 use App\Http\Requests\Modules\Inventory\StoreStockTransferRequest;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
+use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\StockTransfer;
 use App\Models\Modules\Inventory\Models\Warehouse;
 use App\Modules\Inventory\Actions\DispatchStockTransfer;
@@ -14,9 +16,10 @@ use App\Modules\Inventory\Actions\RejectStockTransfer;
 use App\Modules\Inventory\Actions\SubmitStockTransfer;
 use App\Modules\Inventory\Services\WarehouseAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
-use Illuminate\Support\Facades\Gate;
 
 class StockTransferController extends Controller
 {
@@ -32,6 +35,7 @@ class StockTransferController extends Controller
             'branch' => ['slug' => $branch->slug],
             'canManageTransfers' => $context->allowsPermission('inventory.transfers.manage'),
             'warehouses' => Warehouse::query()->whereIn('id', $warehouseIds)->where('status', 'active')->get(['id', 'name']),
+            'products' => Product::query()->where('status', 'active')->orderBy('name')->get(['id', 'name', 'sku']),
             'transfers' => StockTransfer::query()
                 ->with(['sourceWarehouse:id,name', 'destinationWarehouse:id,name', 'items.product:id,name,sku'])
                 ->where(fn ($query) => $query->whereIn('source_warehouse_id', $warehouseIds)->orWhereIn('destination_warehouse_id', $warehouseIds))
@@ -46,6 +50,18 @@ class StockTransferController extends Controller
                     'destination' => $transfer->destinationWarehouse->name,
                     'reason' => $transfer->reason,
                     'rejectionReason' => $transfer->rejection_reason,
+                    'events' => InventoryWorkflowEvent::query()
+                        ->with('actor:id,name')
+                        ->where('subject_type', 'transfer')
+                        ->where('subject_id', $transfer->getKey())
+                        ->orderBy('id')
+                        ->get()
+                        ->map(fn (InventoryWorkflowEvent $event): array => [
+                            'type' => $event->event_type,
+                            'actor' => $event->actor->name,
+                            'reason' => $event->reason,
+                            'createdAt' => $event->created_at?->toDateTimeString(),
+                        ]),
                     'items' => $transfer->items->map(fn ($item): array => [
                         'product' => $item->product->name,
                         'sku' => $item->product->sku,
@@ -71,22 +87,25 @@ class StockTransferController extends Controller
         return back()->with('success', 'Transfer '.$transfer->transfer_number.' diajukan untuk persetujuan.');
     }
 
-    public function dispatch(TenantContext $context, StockTransfer $transfer, DispatchStockTransfer $dispatch): RedirectResponse
+    public function dispatch(Request $request, TenantContext $context, DispatchStockTransfer $dispatch): RedirectResponse
     {
+        $transfer = StockTransfer::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('transfer'));
         $dispatch->handle($context, $transfer);
 
         return back()->with('success', 'Transfer disetujui dan dikirim.');
     }
 
-    public function receive(TenantContext $context, StockTransfer $transfer, ReceiveStockTransfer $receive): RedirectResponse
+    public function receive(Request $request, TenantContext $context, ReceiveStockTransfer $receive): RedirectResponse
     {
+        $transfer = StockTransfer::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('transfer'));
         $receive->handle($context, $transfer);
 
         return back()->with('success', 'Transfer diterima dan stok tujuan sudah diperbarui.');
     }
 
-    public function reject(RejectStockTransferRequest $request, TenantContext $context, StockTransfer $transfer, RejectStockTransfer $reject): RedirectResponse
+    public function reject(RejectStockTransferRequest $request, TenantContext $context, RejectStockTransfer $reject): RedirectResponse
     {
+        $transfer = StockTransfer::query()->where('tenant_id', $context->tenantId())->findOrFail($request->route('transfer'));
         $reject->handle($context, $transfer, $request->validated('reason'));
 
         return back()->with('success', 'Transfer ditolak.');

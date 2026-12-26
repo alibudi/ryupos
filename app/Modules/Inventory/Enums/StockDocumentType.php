@@ -11,6 +11,7 @@ enum StockDocumentType: string
     case AdjustmentOut = 'adjustment_out';
     case TransferIn = 'transfer_in';
     case TransferOut = 'transfer_out';
+    case SaleReturnIn = 'sale_return_in';
 
     public function movementType(): string
     {

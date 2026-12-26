@@ -8,7 +8,8 @@ import { store as startOpname, submit as submitOpname } from '@/routes/tenant/br
 interface Product { id: number; name: string; sku: string }
 interface Warehouse { id: number; name: string }
 interface ControlItem { productId: number; product: string; sku: string; snapshotQuantity: string | null; countedQuantity: string | null; adjustmentQuantity: string | null }
-interface Document { id: number; number: string; type: string; status: string; warehouse: string; createdBy: string; reason: string; items: ControlItem[]; submittedByUserId: number | null }
+interface WorkflowEvent { type: string; actor: string; reason: string | null; createdAt: string | null }
+interface Document { id: number; number: string; type: string; status: string; warehouse: string; createdBy: string; reason: string; items: ControlItem[]; submittedByUserId: number | null; events: WorkflowEvent[] }
 
 const props = defineProps<{
     tenant: { slug: string };
@@ -19,7 +20,7 @@ const props = defineProps<{
     permissions: { submitAdjustments: boolean; approveAdjustments: boolean; submitOpnames: boolean; approveOpnames: boolean };
 }>();
 
-const adjustmentForm = useForm({ warehouse_id: '', product_id: '', direction: 'increase', quantity: '1', reason: '', reference: '', idempotency_key: crypto.randomUUID() });
+const adjustmentForm = useForm({ warehouse_id: '', product_id: '', direction: 'increase', quantity: '1', reason: '', reference: '', idempotency_key: crypto.randomUUID(), items: [] as Array<{ product_id: number; direction: string; quantity: string }> });
 const opnameForm = useForm({ warehouse_id: '', reason: 'Stock opname berkala', idempotency_key: crypto.randomUUID() });
 const countForm = useForm<{ items: Array<{ product_id: number; counted_quantity: string }> }>({ items: [] });
 const countingDocument = ref<Document | null>(null);
@@ -98,6 +99,7 @@ function rejectDocument(document: Document): void {
             <article v-for="document in documents" :key="document.id" class="space-y-3 rounded-xl border p-4">
                 <div class="flex flex-wrap items-start justify-between gap-3"><div><h3 class="font-medium">{{ document.number }} · {{ document.type === 'adjustment' ? 'Adjustment' : 'Stock opname' }}</h3><p class="text-sm text-muted-foreground">{{ document.warehouse }} · {{ document.createdBy }} · {{ document.reason }}</p></div><span class="rounded-full border px-2 py-1 text-xs">{{ document.status }}</span></div>
                 <ul class="grid gap-1 text-sm sm:grid-cols-2"><li v-for="item in document.items" :key="item.productId">{{ item.product }} · {{ document.type === 'adjustment' ? item.adjustmentQuantity : `${item.snapshotQuantity} → ${item.countedQuantity ?? 'belum dihitung'}` }}</li></ul>
+                <ol v-if="document.events.length" class="space-y-1 border-l pl-3 text-xs text-muted-foreground"><li v-for="(event, index) in document.events" :key="`${document.id}-${index}`">{{ event.type }} · {{ event.actor }} · {{ event.createdAt }}<span v-if="event.reason"> · {{ event.reason }}</span></li></ol>
                 <div class="flex flex-wrap gap-2">
                     <button v-if="document.type === 'opname' && document.status === 'draft' && permissions.submitOpnames" type="button" class="rounded-md border px-3 py-2 text-sm" @click="editCounts(document)">Isi hitungan</button>
                     <button v-if="document.status === 'submitted' && document.submittedByUserId !== $page.props.auth.user.id && (document.type === 'adjustment' ? permissions.approveAdjustments : permissions.approveOpnames)" type="button" class="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground" @click="approveDocument(document)">Setujui & posting</button>

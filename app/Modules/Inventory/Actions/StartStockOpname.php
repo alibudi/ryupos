@@ -7,6 +7,7 @@ use App\Models\Modules\Inventory\Models\InventoryBalance;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
 use App\Models\Modules\Inventory\Models\InventoryControlItem;
 use App\Models\Modules\Inventory\Models\InventoryMovement;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\Warehouse;
 use App\Modules\Inventory\Services\WarehouseAccess;
@@ -97,6 +98,17 @@ class StartStockOpname
                     'snapshot_movement_id' => $movementIds->get($product->getKey()),
                 ]);
             }
+
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $tenant->getKey(),
+                'warehouse_id' => $warehouse->getKey(),
+                'actor_user_id' => $actor->getKey(),
+                'subject_type' => 'opname',
+                'subject_id' => $document->getKey(),
+                'event_type' => 'snapshot_created',
+                'reason' => $reason,
+                'metadata' => ['item_count' => $products->count(), 'snapshot_at' => $snapshotAt->toIso8601String()],
+            ]);
 
             return $document->load(['items.product.unit', 'warehouse']);
         }, 3);

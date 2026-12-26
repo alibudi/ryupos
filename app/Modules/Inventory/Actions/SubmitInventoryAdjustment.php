@@ -5,6 +5,7 @@ namespace App\Modules\Inventory\Actions;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Modules\Inventory\Models\InventoryControlDocument;
 use App\Models\Modules\Inventory\Models\InventoryControlItem;
+use App\Models\Modules\Inventory\Models\InventoryWorkflowEvent;
 use App\Models\Modules\Inventory\Models\Product;
 use App\Models\Modules\Inventory\Models\Warehouse;
 use App\Modules\Inventory\Services\InventoryQuantity;
@@ -83,6 +84,17 @@ class SubmitInventoryAdjustment
                     'adjustment_quantity' => $item['signed_quantity'],
                 ]);
             }
+
+            InventoryWorkflowEvent::query()->create([
+                'tenant_id' => $tenant->getKey(),
+                'warehouse_id' => $warehouse->getKey(),
+                'actor_user_id' => $actor->getKey(),
+                'subject_type' => 'adjustment',
+                'subject_id' => $document->getKey(),
+                'event_type' => 'submitted',
+                'reason' => $reason,
+                'metadata' => ['items' => $normalizedItems],
+            ]);
 
             return $document->load(['items.product', 'warehouse']);
         }, 3);
