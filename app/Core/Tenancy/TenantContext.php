@@ -24,12 +24,15 @@ class TenantContext
 
     private ?Branch $branch = null;
 
+    private bool $pendingOnboarding = false;
+
     public function clear(): void
     {
         $this->tenant = null;
         $this->membership = null;
         $this->authenticatedUser = null;
         $this->branch = null;
+        $this->pendingOnboarding = false;
     }
 
     public function clearBranch(): void
@@ -52,6 +55,55 @@ class TenantContext
         $this->tenant = $tenant;
         $this->membership = $membership;
         $this->authenticatedUser = $authenticatedUser;
+        $this->pendingOnboarding = false;
+    }
+
+    public function resolvePendingTenant(Tenant $tenant, TenantMembership $membership, User $authenticatedUser): void
+    {
+        $this->clear();
+
+        if ($tenant->status !== 'pending'
+            || $membership->status !== 'active'
+            || $membership->tenant_id !== $tenant->id
+            || $membership->user_id !== $authenticatedUser->id
+            || ! $authenticatedUser->hasVerifiedEmail()
+        ) {
+            throw new AuthorizationException;
+        }
+
+        $this->tenant = $tenant;
+        $this->membership = $membership;
+        $this->authenticatedUser = $authenticatedUser;
+        $this->pendingOnboarding = true;
+
+        if (! $this->isActiveSystemOwner()) {
+            $this->clear();
+
+            throw new AuthorizationException;
+        }
+    }
+
+    public function isPendingOnboarding(): bool
+    {
+        return $this->pendingOnboarding;
+    }
+
+    public function isActiveSystemOwner(): bool
+    {
+        if ($this->tenant === null || $this->membership === null) {
+            return false;
+        }
+
+        return TenantRoleAssignment::query()
+            ->where('tenant_id', $this->tenant->id)
+            ->where('tenant_membership_id', $this->membership->id)
+            ->where('role_scope', 'tenant')
+            ->whereHas('role', fn (Builder $query) => $query
+                ->where('scope', 'tenant')
+                ->where('slug', 'owner')
+                ->where('status', 'active')
+                ->where('is_system', true))
+            ->exists();
     }
 
     public function resolveBranch(Branch $branch): void
@@ -62,7 +114,8 @@ class TenantContext
             throw new LogicException('Tenant context must be resolved before a branch.');
         }
 
-        if ($branch->tenant_id !== $this->tenant->id
+        if ($this->pendingOnboarding
+            || $branch->tenant_id !== $this->tenant->id
             || $branch->status !== 'active'
             || ! $this->canAccessBranch($branch)
         ) {
@@ -139,6 +192,7 @@ class TenantContext
     {
         if ($this->tenant === null
             || $this->membership === null
+            || $this->pendingOnboarding
             || $branch->tenant_id !== $this->tenant->id
             || $branch->status !== 'active'
         ) {

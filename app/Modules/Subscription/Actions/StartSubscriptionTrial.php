@@ -2,6 +2,8 @@
 
 namespace App\Modules\Subscription\Actions;
 
+use App\Core\Audit\Enums\TenantAuditEventName;
+use App\Core\Audit\TenantAuditLogger;
 use App\Models\Core\Tenancy\Models\Tenant;
 use App\Models\Modules\Platform\Models\Plan;
 use App\Models\Modules\Platform\Models\PlanVersion;
@@ -45,7 +47,12 @@ class StartSubscriptionTrial
         }
 
         return DB::transaction(function () use ($tenant, $actor, $selectedPlanVersion, $billingInterval, $amount): Subscription {
-            Tenant::query()->lockForUpdate()->findOrFail($tenant->getKey());
+            $lockedTenant = Tenant::query()->whereKey($tenant->getKey())->lockForUpdate()->firstOrFail();
+
+            if (! in_array($lockedTenant->status, ['pending', 'active'], true)) {
+                throw ValidationException::withMessages(['tenant' => 'Tenant tidak dapat memulai trial pada status saat ini.']);
+            }
+
             $plan = Plan::query()->lockForUpdate()->findOrFail($selectedPlanVersion->plan_id);
             $currentVersion = $plan->versions()->whereNotNull('sellable_at')->first();
 
@@ -57,7 +64,7 @@ class StartSubscriptionTrial
                 throw new PlanTermsChanged($currentVersion);
             }
 
-            if (Subscription::query()->where('tenant_id', $tenant->getKey())->lockForUpdate()->exists()) {
+            if (Subscription::query()->where('tenant_id', $lockedTenant->getKey())->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['subscription' => 'Tenant ini pernah memulai trial atau subscription. Trial hanya dapat digunakan sekali.']);
             }
 
@@ -77,8 +84,8 @@ class StartSubscriptionTrial
                 'trial_days' => $selectedPlanVersion->trial_days,
             ];
 
-            return Subscription::query()->create([
-                'tenant_id' => $tenant->getKey(),
+            $subscription = Subscription::query()->create([
+                'tenant_id' => $lockedTenant->getKey(),
                 'plan_version_id' => $selectedPlanVersion->getKey(),
                 'created_by_user_id' => $actor->getKey(),
                 'status' => SubscriptionStatus::Trialing,
@@ -91,6 +98,42 @@ class StartSubscriptionTrial
                 'current_period_started_at' => $startedAt,
                 'current_period_ends_at' => $trialEndsAt,
             ]);
+
+            $previousTenantStatus = $lockedTenant->status;
+            if ($lockedTenant->status === 'pending') {
+                $lockedTenant->forceFill(['status' => 'active'])->save();
+            }
+
+            $audit = app(TenantAuditLogger::class);
+            $audit->record(
+                tenantId: (int) $lockedTenant->getKey(),
+                event: TenantAuditEventName::SubscriptionTrialStarted,
+                subjectType: Subscription::class,
+                subjectId: (int) $subscription->getKey(),
+                actorUserId: (int) $actor->getKey(),
+                description: 'Trial subscription dimulai.',
+                afterValues: [
+                    'status' => SubscriptionStatus::Trialing->value,
+                    'plan_version_id' => $selectedPlanVersion->getKey(),
+                    'billing_interval' => $billingInterval->value,
+                ],
+            );
+
+            if ($previousTenantStatus === 'pending') {
+                $audit->record(
+                    tenantId: (int) $lockedTenant->getKey(),
+                    event: TenantAuditEventName::ActivationApproved,
+                    subjectType: Tenant::class,
+                    subjectId: (int) $lockedTenant->getKey(),
+                    actorUserId: (int) $actor->getKey(),
+                    description: 'Tenant diaktifkan melalui trial subscription yang valid.',
+                    beforeValues: ['status' => 'pending'],
+                    afterValues: ['status' => 'active'],
+                    metadata: ['source' => 'trial'],
+                );
+            }
+
+            return $subscription;
         }, 3);
     }
 }

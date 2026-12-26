@@ -87,7 +87,7 @@ interface CsvPreview {
 const props = defineProps<{
     tenant: { slug: string; name: string };
     branch: { slug: string; name: string };
-    navigation: {
+    inventoryNavigation: {
         controls: boolean;
         reports: boolean;
         transfers: boolean;
@@ -444,7 +444,7 @@ function previewCsv(): void {
         </header>
         <nav aria-label="Menu inventory" class="flex flex-wrap gap-2">
             <Link
-                v-if="navigation.controls"
+                v-if="inventoryNavigation.controls"
                 :href="
                     controlsIndex.url({
                         tenant: tenant.slug,
@@ -455,7 +455,7 @@ function previewCsv(): void {
                 >Adjustment & opname</Link
             >
             <Link
-                v-if="navigation.reports"
+                v-if="inventoryNavigation.reports"
                 :href="
                     reportsIndex.url({
                         tenant: tenant.slug,
@@ -466,7 +466,7 @@ function previewCsv(): void {
                 >Laporan</Link
             >
             <Link
-                v-if="navigation.transfers"
+                v-if="inventoryNavigation.transfers"
                 :href="
                     transfersIndex.url({
                         tenant: tenant.slug,
@@ -477,7 +477,7 @@ function previewCsv(): void {
                 >Transfer stok</Link
             >
             <Link
-                v-if="navigation.multiOutletDashboard"
+                v-if="inventoryNavigation.multiOutletDashboard"
                 :href="tenantInventoryDashboard.url({ tenant: tenant.slug })"
                 class="rounded-md border px-3 py-2 text-sm"
                 >Ringkasan lintas outlet</Link

@@ -130,6 +130,18 @@ class SeedInventoryDemoData
                 ]);
             } elseif ($subscription->status->value !== 'active' || ! ($subscription->plan_snapshot['entitlements']['inventory.basic'] ?? false)) {
                 throw ValidationException::withMessages(['subscription' => 'The existing demo tenant has a non-demo subscription; it was left unchanged.']);
+            } elseif ((int) $subscription->plan_version_id === (int) $planVersion->getKey()
+                && ! ($subscription->plan_snapshot['entitlements']['point_of_sales.checkout'] ?? false)
+            ) {
+                $snapshot = $subscription->plan_snapshot;
+                $snapshot['module_codes'] = array_values(array_unique([...($snapshot['module_codes'] ?? []), 'inventory', 'point_of_sales']));
+                $snapshot['entitlements'] = array_merge($snapshot['entitlements'] ?? [], [
+                    'inventory.basic' => true,
+                    'inventory.transfers' => true,
+                    'inventory.multi_outlet_dashboard' => true,
+                    'point_of_sales.checkout' => true,
+                ]);
+                $subscription->forceFill(['plan_snapshot' => $snapshot])->save();
             }
 
             $context = app(TenantContext::class);

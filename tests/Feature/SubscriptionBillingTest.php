@@ -1,6 +1,7 @@
 <?php
 
 use App\Core\Tenancy\TenantContext;
+use App\Models\Core\Authorization\Models\Permission;
 use App\Models\Core\Authorization\Models\TenantRole;
 use App\Models\Core\Authorization\Models\TenantRoleAssignment;
 use App\Models\Core\Tenancy\Models\Tenant;
@@ -57,6 +58,11 @@ function createSubscriptionOwner(Tenant $tenant): User
     $user = User::factory()->create();
     $membership = TenantMembership::factory()->for($tenant)->for($user)->create();
     $ownerRole = TenantRole::factory()->for($tenant)->tenantScoped()->create(['slug' => 'owner']);
+    $billingPermission = Permission::query()->where('code', 'subscription.billing.manage')->firstOrFail();
+    $ownerRole->permissions()->attach($billingPermission->getKey(), [
+        'tenant_id' => $tenant->getKey(),
+        'role_scope' => 'tenant',
+    ]);
     TenantRoleAssignment::factory()->create([
         'tenant_id' => $tenant->getKey(),
         'tenant_membership_id' => $membership->getKey(),

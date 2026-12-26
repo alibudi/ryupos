@@ -110,6 +110,7 @@ test('members can switch between authorized tenants and the previous branch cont
     $secondMembership = createActiveTenantMembership($user, $secondTenant);
     $firstBranch = Branch::factory()->for($firstTenant)->create(['slug' => 'alpha-branch']);
     $firstRole = TenantRole::factory()->for($firstTenant)->branchScoped()->create();
+    addTenantRolePermission($firstRole, 'dashboard.read', 'branch');
     BranchRoleAssignment::factory()->create([
         'tenant_id' => $firstTenant->id,
         'tenant_membership_id' => $firstMembership->id,
@@ -150,6 +151,7 @@ test('branch routes require an active branch assigned to the current membership'
     $membership = createActiveTenantMembership($user, $tenant);
     $branch = Branch::factory()->for($tenant)->create(['slug' => 'assigned-branch']);
     $role = TenantRole::factory()->for($tenant)->branchScoped()->create();
+    addTenantRolePermission($role, 'dashboard.read', 'branch');
     BranchRoleAssignment::factory()->create([
         'tenant_id' => $tenant->id,
         'tenant_membership_id' => $membership->id,

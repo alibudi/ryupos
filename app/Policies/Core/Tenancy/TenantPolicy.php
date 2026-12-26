@@ -16,4 +16,13 @@ class TenantPolicy
             && $tenant->status === 'active'
             && $this->context->belongsToUser($user);
     }
+
+    public function viewPendingOnboarding(User $user, Tenant $tenant): bool
+    {
+        return $this->context->isPendingOnboarding()
+            && $this->context->tenantId() === $tenant->id
+            && $tenant->status === 'pending'
+            && $this->context->belongsToUser($user)
+            && $this->context->isActiveSystemOwner();
+    }
 }

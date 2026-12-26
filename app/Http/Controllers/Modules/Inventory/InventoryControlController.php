@@ -33,6 +33,7 @@ class InventoryControlController extends Controller
         abort_if($branch === null, 404);
         $warehouseIds = $warehouseAccess->idsForBranch($context, $branch);
         $documents = InventoryControlDocument::query()
+            ->with(['warehouse:id,name', 'creator:id,name', 'items.product:id,name,sku'])
             ->whereIn('warehouse_id', $warehouseIds)
             ->latest('id')
             ->limit(100)
@@ -50,7 +51,6 @@ class InventoryControlController extends Controller
                 'approveOpnames' => $context->allowsPermission('inventory.opnames.approve'),
             ],
             'documents' => $documents
-                ->with(['warehouse:id,name', 'creator:id,name', 'items.product:id,name,sku'])
                 ->map(fn (InventoryControlDocument $document): array => [
                     'id' => $document->getKey(),
                     'number' => $document->document_number,

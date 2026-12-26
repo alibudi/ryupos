@@ -5,11 +5,13 @@ namespace App\Providers;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Core\Organization\Models\Branch;
 use App\Models\Core\Tenancy\Models\Tenant;
+use App\Models\Core\Tenancy\Models\TenantInvitation;
 use App\Models\Modules\Platform\Models\PlatformAdministrator;
 use App\Models\Modules\Subscription\Models\Subscription;
 use App\Models\User;
 use App\Modules\Subscription\Services\EffectiveSubscriptionAccess;
 use App\Policies\Core\Organization\BranchPolicy;
+use App\Policies\Core\Tenancy\TenantInvitationPolicy;
 use App\Policies\Core\Tenancy\TenantPolicy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Date;
@@ -36,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         Gate::policy(Tenant::class, TenantPolicy::class);
+        Gate::policy(TenantInvitation::class, TenantInvitationPolicy::class);
         Gate::policy(Branch::class, BranchPolicy::class);
         Gate::define('platform.admin', fn (User $user): bool => PlatformAdministrator::query()
             ->where('user_id', $user->getKey())

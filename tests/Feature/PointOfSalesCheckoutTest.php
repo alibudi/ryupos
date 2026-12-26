@@ -38,7 +38,7 @@ function createPosCheckoutContext(array $additionalPermissions = []): array
     $branchRole = TenantRole::factory()->for($tenant)->branchScoped()->create();
     $tenantScopedRole = null;
     foreach (array_unique([
-        'pos.read', 'pos.shifts.open', 'pos.checkout', 'pos.registers.manage',
+        'dashboard.read', 'pos.read', 'pos.shifts.open', 'pos.checkout', 'pos.registers.manage',
         ...$additionalPermissions,
     ]) as $code) {
         $permission = Permission::query()->where('code', $code)->firstOrFail();
@@ -538,7 +538,7 @@ test('POS report nets returns before tax and CSV export neutralizes spreadsheet 
             'quantity' => '1',
             'restock' => false,
         ]],
-    ])->assertRedirect();
+    ])->assertSessionHasNoErrors()->assertRedirect();
     $context['register']->forceFill(['name' => '=HYPERLINK("https://example.test")'])->save();
     $shift = $context['register']->shifts()->firstOrFail();
     $this->post(route('tenant.branches.pos.shifts.close', [
@@ -583,6 +583,134 @@ test('POS terminal searches tenant products and reports the register shift state
         ->where('navigation.contextName', $context['tenant']->name.' · '.$context['branch']->name)
         ->has('navigation.groups.0.items', 4)
         ->where('activeShift', null));
+});
+
+test('tenant dashboard shows only permissioned outlet summaries and links', function () {
+    $context = createPosCheckoutContext(['inventory.read']);
+    seedPosOpeningStock($context);
+    openPosShift($context);
+
+    $this->get(route('tenant.branches.dashboard', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('Dashboard')
+        ->where('overview.inventory.productCount', 1)
+        ->where('overview.inventory.stockLineCount', 1)
+        ->where('overview.pos.openShiftCount', 1)
+        ->has('navigation.groups.0.items', 6)
+        ->where('navigation.groups.0.items.0.title', 'Ringkasan outlet'));
+});
+
+test('tenant dashboard is denied when the active branch role lacks dashboard permission', function () {
+    $context = createPosCheckoutContext();
+    $dashboardPermission = Permission::query()->where('code', 'dashboard.read')->firstOrFail();
+    $branchRole = BranchRoleAssignment::query()
+        ->where('tenant_id', $context['tenant']->getKey())
+        ->where('tenant_membership_id', $context['membership']->getKey())
+        ->firstOrFail()->role;
+    $branchRole->permissions()->detach($dashboardPermission->getKey());
+
+    $this->get(route('tenant.branches.dashboard', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertForbidden();
+});
+
+test('global dashboard lists only assigned workspaces with dashboard permission', function () {
+    $context = createPosCheckoutContext();
+    app(TenantContext::class)->clear();
+
+    $this->get(route('dashboard'))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('Dashboard')
+        ->where('navigation.groups.0.title', 'Workspace')
+        ->where('navigation.groups.0.items.0.title', $context['tenant']->name.' · '.$context['branch']->name)
+        ->where('navigation.groups.0.items.0.href', route('tenant.branches.dashboard', [
+            'tenant' => $context['tenant']->slug,
+            'branch' => $context['branch']->slug,
+        ])));
+});
+
+test('pilot owner completes inventory setup, POS sale, return, and reporting journey', function () {
+    $context = createPosCheckoutContext([
+        'inventory.read', 'inventory.stocks.post', 'pos.returns.manage', 'pos.reports.read',
+    ]);
+    seedPosOpeningStock($context, '10');
+
+    $dashboardUrl = route('tenant.branches.dashboard', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+    $inventoryUrl = route('tenant.branches.inventory.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+    $posUrl = route('tenant.branches.pos.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]);
+
+    $this->get($dashboardUrl)->assertOk();
+    $this->get($inventoryUrl)->assertOk();
+    $this->get($posUrl)->assertOk();
+    openPosShift($context);
+
+    $this->post(route('tenant.branches.pos.checkout', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]), [
+        'shift_id' => $context['register']->shifts()->firstOrFail()->getKey(),
+        'idempotency_key' => 'pilot-journey-sale-001',
+        'items' => [['product_id' => $context['product']->getKey(), 'quantity' => '2']],
+        'payment_method' => 'cash',
+        'cash_received_idr' => 25000,
+    ])->assertRedirect();
+
+    $sale = PosSale::query()->where('tenant_id', $context['tenant']->getKey())->with('items')->firstOrFail();
+    $this->get(route('tenant.branches.pos.sales.show', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'sale' => $sale->getKey(),
+    ]))->assertOk();
+    $this->post(route('tenant.branches.pos.sales.returns.store', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+        'sale' => $sale->getKey(),
+    ]), [
+        'reason' => 'Pilot journey return',
+        'idempotency_key' => '0e83b35e-8292-44d1-9410-223acd3b1028',
+        'items' => [[
+            'sale_item_id' => $sale->items->firstOrFail()->getKey(),
+            'quantity' => '1',
+            'restock' => true,
+        ]],
+    ])->assertSessionHasNoErrors()->assertRedirect();
+    $this->get(route('tenant.branches.pos.reports.index', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertOk();
+
+    expect(InventoryBalance::query()->where('tenant_id', $context['tenant']->getKey())->value('quantity_on_hand'))
+        ->toBe('9.000')
+        ->and(PosSaleReturn::query()->where('tenant_id', $context['tenant']->getKey())->count())->toBe(1);
+
+    $this->artisan('inventory:reconcile-balances', ['--tenant' => $context['tenant']->getKey()])
+        ->expectsOutputToContain('Inventory balances match the movement ledger.')
+        ->assertExitCode(0);
+});
+
+test('platform administrator who is also an outlet owner sees both active tenant and platform navigation', function () {
+    $context = createPosCheckoutContext(['inventory.read']);
+    PlatformAdministrator::query()->create(['user_id' => $context['user']->getKey()]);
+
+    $this->get(route('tenant.branches.dashboard', [
+        'tenant' => $context['tenant']->slug,
+        'branch' => $context['branch']->slug,
+    ]))->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->component('Dashboard')
+        ->where('navigation.groups.0.title', 'Outlet')
+        ->where('navigation.groups.1.title', 'Platform Admin')
+        ->where('navigation.groups.1.items.0.title', 'Dashboard platform'));
 });
 
 test('platform administrator receives the platform-specific sidebar', function () {

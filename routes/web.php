@@ -26,6 +26,10 @@ use App\Http\Controllers\Modules\PointOfSales\SaleReturnController;
 use App\Http\Controllers\Modules\Subscription\InvoiceController;
 use App\Http\Controllers\Modules\Subscription\PaymentWebhookController;
 use App\Http\Controllers\Modules\Subscription\SubscriptionController;
+use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\TenantDashboardController;
+use App\Http\Controllers\TenantInvitationController;
+use App\Http\Middleware\RequirePlatformAdministratorMfa;
 use App\Http\Middleware\ResolveBranchContext;
 use App\Http\Middleware\ResolveTenantContext;
 use App\Models\Modules\Platform\Models\LandingPageVersion;
@@ -94,8 +98,11 @@ Route::get('pricing', fn () => redirect()->to(route('home').'#pricing'))->name('
 Route::post('billing/webhooks/{providerCode}', PaymentWebhookController::class)
     ->middleware('throttle:60,1')
     ->name('billing.webhooks.receive');
+Route::get('invitations/accept', [TenantInvitationController::class, 'showAccept'])
+    ->middleware('throttle:30,1')
+    ->name('invitations.accept.show');
 
-Route::middleware(['auth', 'verified', 'can:platform.admin'])
+Route::middleware(['auth', 'verified', 'can:platform.admin', RequirePlatformAdministratorMfa::class])
     ->prefix('platform')
     ->name('platform.')
     ->group(function (): void {
@@ -123,6 +130,13 @@ Route::middleware(['auth', 'verified', 'can:platform.admin'])
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::inertia('dashboard', 'Dashboard')->name('dashboard');
+    Route::get('onboarding', [OnboardingController::class, 'create'])->name('onboarding.create');
+    Route::post('onboarding', [OnboardingController::class, 'store'])
+        ->middleware('throttle:10,1')
+        ->name('onboarding.store');
+    Route::post('invitations/accept', [TenantInvitationController::class, 'accept'])
+        ->middleware('throttle:20,1')
+        ->name('invitations.accept');
 
     Route::prefix('app/{tenant}')
         ->name('tenant.')
@@ -138,6 +152,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('billing/trial', [SubscriptionController::class, 'startTrial'])->name('billing.trial');
             Route::post('billing/cancel', [SubscriptionController::class, 'cancel'])->name('billing.cancel');
             Route::get('billing/invoices/{invoiceNumber}', [InvoiceController::class, 'show'])->name('billing.invoices.show');
+            Route::get('invitations', [TenantInvitationController::class, 'index'])->name('invitations.index');
+            Route::post('invitations', [TenantInvitationController::class, 'store'])
+                ->middleware('throttle:20,1')
+                ->name('invitations.store');
+            Route::post('invitations/{invitation}/resend', [TenantInvitationController::class, 'resend'])
+                ->whereNumber('invitation')
+                ->middleware('throttle:20,1')
+                ->name('invitations.resend');
+            Route::post('invitations/{invitation}/revoke', [TenantInvitationController::class, 'revoke'])
+                ->whereNumber('invitation')
+                ->middleware('throttle:20,1')
+                ->name('invitations.revoke');
             Route::get('inventory/dashboard', [InventoryDashboardController::class, 'tenant'])->name('inventory.dashboard');
 
             Route::prefix('branches/{branch}')
@@ -145,9 +171,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->middleware(ResolveBranchContext::class)
                 ->where(['branch' => '[a-z0-9][a-z0-9-]*'])
                 ->group(function () {
-                    Route::get('dashboard', function (TenantContext $context) {
-                        return Inertia::render('Dashboard', ['tenantContext' => $context->toArray()]);
-                    })->name('dashboard');
+                    Route::get('dashboard', [TenantDashboardController::class, 'show'])->name('dashboard');
 
                     Route::get('inventory', [InventoryController::class, 'index'])
                         ->middleware('subscription.entitlement:inventory.basic,read')

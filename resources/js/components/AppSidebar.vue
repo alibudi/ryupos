@@ -9,6 +9,7 @@ import {
     LayoutGrid,
     PanelsTopLeft,
     Store,
+    Users,
 } from '@lucide/vue';
 import { usePage } from '@inertiajs/vue3';
 import AppLogo from '@/components/AppLogo.vue';
@@ -41,9 +42,13 @@ const icons = {
     catalog: Boxes,
     plans: CreditCard,
     billing: CreditCard,
+    invitations: Users,
     landing: PanelsTopLeft,
     audit: FileSearch,
     inventory: Boxes,
+    'inventory-dashboard': PanelsTopLeft,
+    controls: ClipboardList,
+    transfers: Building2,
     pos: Store,
     sales: ClipboardList,
     shifts: ClipboardList,
@@ -57,7 +62,7 @@ const homeHref = page.props.navigation.groups[0]?.items[0]?.href ?? dashboard();
         <SidebarHeader>
             <SidebarMenu>
                 <SidebarMenuItem>
-                    <SidebarMenuButton size="lg" as-child>
+                    <SidebarMenuButton size="lg" as-child class="rounded-xl">
                         <Link :href="homeHref">
                             <AppLogo />
                         </Link>
@@ -67,14 +72,22 @@ const homeHref = page.props.navigation.groups[0]?.items[0]?.href ?? dashboard();
         </SidebarHeader>
 
         <SidebarContent>
-            <div class="px-4 pt-1 pb-2">
+            <div
+                class="mx-3 mb-2 rounded-xl border border-sidebar-border/80 bg-sidebar-accent/60 px-3 py-3"
+            >
+                <div class="mb-2 flex items-center gap-2">
+                    <span
+                        class="size-2 rounded-full bg-sidebar-primary"
+                        aria-hidden="true"
+                    ></span>
+                    <p
+                        class="text-[10px] font-bold tracking-[0.14em] text-sidebar-primary uppercase"
+                    >
+                        {{ page.props.navigation.contextLabel }}
+                    </p>
+                </div>
                 <p
-                    class="text-xs font-semibold tracking-wide text-muted-foreground uppercase"
-                >
-                    {{ page.props.navigation.contextLabel }}
-                </p>
-                <p
-                    class="truncate text-sm font-medium"
+                    class="truncate text-sm font-semibold"
                     :title="page.props.navigation.contextName"
                 >
                     {{ page.props.navigation.contextName }}

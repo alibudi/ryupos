@@ -37,4 +37,4 @@ Seeder demo local membuat akun administrator platform yang juga menjadi owner te
 
 Seeder hanya dapat dijalankan di environment `local` dan `testing`, serta aman dijalankan ulang untuk data demo. Akun yang sudah ada tetap memakai password saat ini karena seeder hanya menetapkan password ketika membuat akun baru; mengubah `DEMO_ACCOUNT_PASSWORD` tidak mereset password akun lama. Jika email sudah terdaftar tetapi belum terverifikasi, seeder berhenti dan tidak mengubah assignment role akun tersebut.
 
-Jangan gunakan kredensial demo pada environment bersama atau production. Untuk melihat checkpoint implementasi saat ini, buka baris Phase 7 di [status development](docs/progress/DEVELOPMENT_STATUS.md); Phase 8 belum dimulai.
+Jangan gunakan kredensial demo pada environment bersama atau production. Status implementasi ada di [status development](docs/progress/DEVELOPMENT_STATUS.md). Phase 8 masih partial; lihat [pilot readiness](docs/development/PILOT_READINESS.md) untuk bukti dan syarat staging yang tersisa.

@@ -65,7 +65,7 @@ class LocalDemoEnvironmentSeeder extends Seeder
             $tenant = $result['tenant'];
             $branch = $result['branch'];
             $warehouse = $result['warehouse'];
-            $this->ensurePosPermissions();
+            $this->ensureRoleNavigationPermissions();
             $context = app(TenantContext::class);
             $ownerMembership = TenantMembership::query()->where('tenant_id', $tenant->getKey())
                 ->where('user_id', $administrator->getKey())->firstOrFail();
@@ -85,7 +85,10 @@ class LocalDemoEnvironmentSeeder extends Seeder
                 $context->clear();
             }
             $this->assignTenantRole($tenant, $branch, $warehouse, $administrator, 'owner', [
+                'inventory.read',
+                'subscription.billing.manage',
                 'pos.read', 'pos.registers.manage', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
+                'dashboard.read',
                 'pos.discounts.apply', 'pos.returns.manage', 'pos.cash.movements.manage', 'pos.reports.read',
             ]);
             $ownerRole = TenantRole::query()
@@ -103,6 +106,7 @@ class LocalDemoEnvironmentSeeder extends Seeder
 
             $this->assignTenantRole($tenant, $branch, $warehouse, $manager, 'manager', [
                 'pos.read', 'pos.registers.manage', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
+                'dashboard.read',
                 'pos.discounts.apply', 'pos.returns.manage', 'pos.cash.movements.manage', 'pos.reports.read',
                 'inventory.read',
                 'inventory.products.manage',
@@ -117,12 +121,14 @@ class LocalDemoEnvironmentSeeder extends Seeder
                 'inventory.dashboard.multi_outlet',
             ]);
             $this->assignTenantRole($tenant, $branch, $warehouse, $warehouseStaff, 'warehouse-staff', [
+                'dashboard.read',
                 'inventory.read',
                 'inventory.stocks.post',
                 'inventory.adjustments.submit',
                 'inventory.opnames.submit',
             ]);
             $this->assignTenantRole($tenant, $branch, $warehouse, $cashier, 'cashier-read-only', [
+                'dashboard.read',
                 'inventory.read',
                 'pos.read', 'pos.shifts.open', 'pos.shifts.close', 'pos.checkout',
             ]);
@@ -178,9 +184,11 @@ class LocalDemoEnvironmentSeeder extends Seeder
         }
     }
 
-    private function ensurePosPermissions(): void
+    private function ensureRoleNavigationPermissions(): void
     {
         foreach ([
+            'dashboard.read' => ['View outlet dashboard', 'branch', 'core'],
+            'subscription.billing.manage' => ['Manage subscription billing', 'tenant', 'subscription'],
             'pos.read' => 'View POS and sales',
             'pos.registers.manage' => 'Manage POS registers',
             'pos.shifts.open' => 'Open POS shifts',
@@ -190,11 +198,14 @@ class LocalDemoEnvironmentSeeder extends Seeder
             'pos.shifts.close' => 'Close POS shifts',
             'pos.cash.movements.manage' => 'Manage POS cash movements',
             'pos.reports.read' => 'View POS reports',
-        ] as $code => $name) {
+        ] as $code => $definition) {
+            [$name, $scope, $module] = is_array($definition)
+                ? $definition
+                : [$definition, 'branch', 'point_of_sales'];
             Permission::query()->firstOrCreate(['code' => $code], [
-                'scope' => 'branch',
+                'scope' => $scope,
                 'name' => $name,
-                'module' => 'point_of_sales',
+                'module' => $module,
             ]);
         }
     }

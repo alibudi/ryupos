@@ -18,6 +18,7 @@ use App\Modules\Subscription\Services\PaymentProviderRegistry;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -35,7 +36,11 @@ class SubscriptionController extends Controller
             ->first();
 
         return Inertia::render('subscription/Show', [
-            'tenant' => ['slug' => $context->tenant()->slug, 'name' => $context->tenant()->name],
+            'tenant' => [
+                'slug' => $context->tenant()->slug,
+                'name' => $context->tenant()->name,
+                'status' => $context->tenant()->status,
+            ],
             'availablePlans' => PlanVersion::query()
                 ->with('plan:id,name,slug')
                 ->whereNotNull('sellable_at')
@@ -178,8 +183,6 @@ class SubscriptionController extends Controller
 
     private function authorizeBillingManager(TenantContext $context): void
     {
-        abort_unless($context->tenantRoleAssignments()->contains(
-            fn ($assignment): bool => in_array($assignment->role?->slug, ['owner', 'tenant_owner', 'tenant_admin'], true),
-        ), 403);
+        Gate::authorize('tenant.permission', 'subscription.billing.manage');
     }
 }

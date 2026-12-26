@@ -142,7 +142,7 @@ class InventoryController extends Controller
         return Inertia::render('inventory/Index', [
             'tenant' => ['slug' => $tenant->slug, 'name' => $tenant->name],
             'branch' => ['slug' => $branch->slug, 'name' => $branch->name],
-            'navigation' => [
+            'inventoryNavigation' => [
                 'controls' => $context->allowsPermission('inventory.adjustments.submit')
                     || $context->allowsPermission('inventory.adjustments.approve')
                     || $context->allowsPermission('inventory.opnames.submit')

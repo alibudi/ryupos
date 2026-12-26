@@ -34,6 +34,16 @@ test('local demo seeder creates platform and tenant users with scoped inventory 
         ->and(DB::table('warehouse_user_assignments')->where('tenant_id', $tenant->getKey())->count())->toBe(4)
         ->and(DB::table('pos_registers')->where('tenant_id', $tenant->getKey())->count())->toBe(1)
         ->and(DB::table('permissions')->where('code', 'pos.checkout')->where('scope', 'branch')->exists())->toBeTrue()
+        ->and(DB::table('permissions')->where('code', 'dashboard.read')->where('scope', 'branch')->exists())->toBeTrue()
+        ->and(DB::table('permissions')->where('code', 'subscription.billing.manage')->where('scope', 'tenant')->exists())->toBeTrue()
+        ->and(DB::table('tenant_roles')->join('tenant_role_permissions', 'tenant_roles.id', '=', 'tenant_role_permissions.tenant_role_id')
+            ->join('permissions', 'tenant_role_permissions.permission_id', '=', 'permissions.id')
+            ->where('tenant_roles.tenant_id', $tenant->getKey())->where('tenant_roles.slug', 'demo-owner')
+            ->where('permissions.code', 'subscription.billing.manage')->exists())->toBeTrue()
+        ->and(DB::table('tenant_roles')->join('tenant_role_permissions', 'tenant_roles.id', '=', 'tenant_role_permissions.tenant_role_id')
+            ->join('permissions', 'tenant_role_permissions.permission_id', '=', 'permissions.id')
+            ->where('tenant_roles.tenant_id', $tenant->getKey())->where('tenant_roles.slug', 'demo-owner')
+            ->where('permissions.code', 'inventory.read')->exists())->toBeTrue()
         ->and(DB::table('products')->where('tenant_id', $tenant->getKey())->count())->toBe(8)
         ->and(DB::table('stock_documents')->where('tenant_id', $tenant->getKey())->count())->toBe(3);
 });

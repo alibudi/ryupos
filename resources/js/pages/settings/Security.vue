@@ -15,6 +15,7 @@ import ManageTwoFactor from '@/components/ManageTwoFactor.vue';
 // oxfmt-ignore
 type Props = {
     passwordRules: string;
+    platformMfaRequired: boolean;
 } & ManagePasskeysProps &
     ManageTwoFactorProps;
 
@@ -38,6 +39,15 @@ defineOptions({
     <h1 class="sr-only">Security settings</h1>
 
     <div class="space-y-6">
+        <div
+            v-if="platformMfaRequired"
+            role="alert"
+            class="rounded-xl border border-primary/30 bg-accent/60 p-4 text-sm text-foreground"
+        >
+            Admin platform wajib mengaktifkan dan mengonfirmasi autentikasi dua
+            faktor sebelum membuka area platform di lingkungan production.
+        </div>
+
         <Heading
             variant="small"
             title="Update password"

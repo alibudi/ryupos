@@ -11,7 +11,7 @@ interface Subscription {
     trialEndsAt: string | null;
     invoices: { id: number; number: string; status: string; amountIdr: number; interval: string; createdAt: string | null }[];
 }
-const props = defineProps<{ tenant: { slug: string; name: string }; subscription: Subscription | null; availablePlans: AvailablePlan[]; currentPlanVersion: { id: number; name: string; monthlyPriceIdr: number | null; yearlyPriceIdr: number | null } | null }>();
+const props = defineProps<{ tenant: { slug: string; name: string; status?: string }; subscription: Subscription | null; availablePlans: AvailablePlan[]; currentPlanVersion: { id: number; name: string; monthlyPriceIdr: number | null; yearlyPriceIdr: number | null } | null }>();
 const form = useForm({ plan_version_id: '', billing_interval: 'monthly', idempotency_key: crypto.randomUUID(), plan_terms_changed: '', subscription: '' });
 const cancelForm = useForm({ reason: '' });
 const money = (amount: number | null): string => amount === null ? 'Tidak tersedia' : new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(amount);
@@ -35,6 +35,10 @@ function cancelSubscription(): void {
     <Head title="Subscription dan billing" />
     <main class="mx-auto max-w-5xl space-y-7 p-6">
         <header><p class="text-sm text-muted-foreground">{{ tenant.name }}</p><h1 class="text-2xl font-semibold">Subscription dan billing</h1></header>
+        <section v-if="tenant.status === 'pending'" class="rounded-xl border border-amber-500/50 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+            <p class="font-medium">Workspace menunggu aktivasi</p>
+            <p class="mt-1">Anda saat ini hanya dapat mengakses halaman langganan dan billing. Modul operasional seperti Inventory, POS, dan laporan belum tersedia sebelum workspace diaktifkan.</p>
+        </section>
         <section v-if="subscription" class="rounded-xl border p-5">
             <div class="flex flex-wrap justify-between gap-3"><div><h2 class="text-lg font-semibold">{{ subscription.plan.plan_name }}</h2><p class="text-sm text-muted-foreground">Status efektif: {{ subscription.status }} · v{{ subscription.plan.version }}</p></div><p class="text-lg font-semibold">{{ money(subscription.plan.amount_idr) }} / {{ subscription.plan.interval === 'yearly' ? 'tahun' : 'bulan' }}</p></div>
             <p v-if="subscription.trialEndsAt" class="mt-3 text-sm">Trial berakhir: {{ subscription.trialEndsAt }}</p><p v-else-if="subscription.currentPeriodEndsAt" class="mt-3 text-sm">Periode berakhir: {{ subscription.currentPeriodEndsAt }}</p>
